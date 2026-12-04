@@ -5,6 +5,10 @@
       - users_operation in ['reconcile', 'add', 'remove', 'list', 'export']
       - users_operation in ['reconcile', 'list'] or (client_name | default('') is match('^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$'))
 
+- name: Проверить подключение к серверу клиентов
+  ansible.builtin.ping:
+  when: users_operation in ['add', 'remove']
+
 - name: Заблокировать реестр
   ansible.builtin.command:
     argv: [mkdir, "{{ awg_state_dir }}/.lock"]

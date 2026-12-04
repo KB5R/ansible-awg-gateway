@@ -7,6 +7,13 @@
     validate: /usr/local/sbin/awg-validate-config %s
   no_log: true
   register: awg_clients_config
+  # Convert UNREACHABLE to a failure so the caller's always block releases the lock.
+  ignore_unreachable: true
+
+- name: Прервать обновление при потере связи
+  ansible.builtin.fail:
+    msg: "Потеряно подключение к {{ inventory_hostname }} при записи конфигурации клиентов."
+  when: awg_clients_config is unreachable
 
 - name: Синхронизировать peer
   ansible.builtin.shell: |
@@ -15,5 +22,12 @@
   args:
     executable: /bin/bash
   no_log: true
+  register: awg_clients_sync
+  ignore_unreachable: true
   changed_when: awg_clients_config.changed
   # Run even after a previous interrupted deployment with unchanged disk config.
+
+- name: Прервать синхронизацию при потере связи
+  ansible.builtin.fail:
+    msg: "Потеряно подключение к {{ inventory_hostname }} при синхронизации клиентов."
+  when: awg_clients_sync is unreachable
