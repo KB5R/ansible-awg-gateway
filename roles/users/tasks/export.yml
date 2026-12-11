@@ -17,18 +17,39 @@
   no_log: true
 
 - name: Создать QR и ссылку
-  ansible.builtin.command:
-    argv:
-      - "{{ ansible_playbook_python }}"
-      - "{{ playbook_dir }}/../scripts/state.py"
-      - export
-      - --conf
-      - "{{ awg_state_dir }}/clients/{{ client_name }}/{{ client_name }}.conf"
-  delegate_to: localhost
-  become: false
-  no_log: true
-  register: users_export_result
-  changed_when: (users_export_result.stdout | from_json).changed
+  block:
+    - name: Выполнить локальный экспорт
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/../scripts/state.py"
+          - export
+          - --conf
+          - "{{ awg_state_dir }}/clients/{{ client_name }}/{{ client_name }}.conf"
+      delegate_to: localhost
+      become: false
+      no_log: true
+      register: users_export_result
+      changed_when: >-
+        users_export_result is not skipped and
+        (users_export_result.rc | default(1)) == 0 and
+        (users_export_result.stdout | from_json).changed
+
+  rescue:
+    - name: Сообщить об ошибке экспорта
+      ansible.builtin.fail:
+        msg: >-
+          {% set errors = users_export_result.stderr_lines | default([]) %}
+          {% if "ModuleNotFoundError: No module named 'qrcode'" in errors or
+                "ModuleNotFoundError: No module named 'PIL'" in errors %}
+          В Python {{ ansible_playbook_python }} отсутствует зависимость для QR.
+          Установите зависимости командой
+          .venv/bin/python -m pip install -r requirements-controller.txt
+          и запустите playbook через .venv/bin/ansible-playbook.
+          {% else %}
+          Не удалось создать QR и ссылку для клиента {{ client_name }}
+          (код выхода {{ users_export_result.rc | default('не получен') }}).
+          {% endif %}
 
 - name: Показать путь к профилю
   ansible.builtin.debug:

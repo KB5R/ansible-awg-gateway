@@ -147,7 +147,7 @@ ansible-playbook playbooks/site.yml --tags install
 Добавление устройства:
 
 ```bash
-ansible-playbook playbooks/clients.yml --tags client_add -e client_name=iphone
+.venv/bin/ansible-playbook playbooks/clients.yml --tags client_add -e client_name=iphone
 ```
 
 Результат сохраняется в `local/clients/iphone/`:
@@ -164,10 +164,15 @@ ansible-playbook playbooks/clients.yml --tags client_add -e client_name=iphone
 Просмотр списка, повторный экспорт и отзыв доступа:
 
 ```bash
-ansible-playbook playbooks/clients.yml --tags client_list
-ansible-playbook playbooks/clients.yml --tags client_export -e client_name=iphone
-ansible-playbook playbooks/clients.yml --tags client_remove -e client_name=iphone
+.venv/bin/ansible-playbook playbooks/clients.yml --tags client_list
+.venv/bin/ansible-playbook playbooks/clients.yml --tags client_export -e client_name=iphone
+.venv/bin/ansible-playbook playbooks/clients.yml --tags client_remove -e client_name=iphone
 ```
+
+Экспорт использует тот же Python, которым запущен Ansible. Если Ansible сообщает
+об отсутствующей зависимости для QR, установите зависимости в окружение проекта
+командой `.venv/bin/python -m pip install -r requirements-controller.txt`, затем
+повторите `client_export` с именем уже добавленного клиента.
 
 Каталог `local/` содержит приватные ключи и реестр устройств: храните его резервную
 копию в защищённом месте. `local/` и `inventory.ini` исключены из Git.
