@@ -1,3 +1,8 @@
-ansible-core>=2.18,<2.23
-cryptography>=41
-qrcode[pil]>=7.4,<9
+# Last compatible branch for Debian 12's system Python (upstream EOL).
+ansible-core>=2.19.15,<2.20 ; python_version < "3.12"
+ansible-core>=2.21.7,<2.22 ; python_version == "3.12"
+ansible-core>=2.22.1,<2.23 ; python_version >= "3.13"
+cryptography>=51.0.1
+Jinja2>=3.1.6
+PyYAML>=6.0.4
+qrcode[pil]>=8.2,<9

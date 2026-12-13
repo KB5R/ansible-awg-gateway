@@ -37,8 +37,11 @@ sudo apt update
 sudo apt install python3 python3-venv openssh-client ca-certificates
 ```
 
-Для Debian 12 со штатным Python 3.11 команда та же. `pip` подберёт
-совместимую версию Ansible в пределах требований проекта.
+В Debian 12 штатный Python 3.11 совместим с веткой `ansible-core` 2.19.
+Её поддержка завершилась в ноябре 2026 года. Для новой установки используйте
+Python 3.12 или новее в отдельном окружении. Например, если на компьютере
+уже установлен Python 3.13, выполните `python3.13 -m venv .venv` до запуска
+`./gateway setup`. Системный Python менять не требуется.
 [Ubuntu](https://packages.ubuntu.com/search?keywords=python3-venv) · [Debian](https://packages.debian.org/search?keywords=python3-venv)
 
 </details>
@@ -116,13 +119,27 @@ Python-пакеты из [requirements-controller.txt](../requirements-controlle
 | Зависимость | Для чего нужна |
 | --- | --- |
 | `ansible-core` | Запуск плейбуков через Python |
+| `PyYAML` | Чтение настроек транспортов при смене TLS-сервиса |
+| `Jinja2` | Шаблоны Ansible и локальные проверки конфигураций |
 | `cryptography` | Генерация ключей X25519 |
 | `qrcode[pil]` | Создание QR-кодов в PNG |
 | `ansible.posix`, `community.general` | Настройка сети, сборка и загрузка модуля AWG |
 
+Команда `setup` выбирает ветку `ansible-core` по версии Python в `.venv`.
+Для Python 3.12 используется 2.21, для Python 3.13 и 3.14 — 2.22.
+[Сроки поддержки и совместимость](https://docs.ansible.com/projects/ansible/latest/reference_appendices/release_and_maintenance.html)
+относятся к управляющему компьютеру. Для запуска на VPS отдельная установка Ansible не нужна.
+
 После обновления проекта или прерванной установки повторите `./gateway setup`.
 Команда использует существующее окружение. В новом терминале достаточно
 перейти в каталог проекта и вызвать `./gateway` с нужной командой.
+
+Если `pip check` сообщает о конфликте с системным пакетом `ansible`,
+проверьте `include-system-site-packages` в `.venv/pyvenv.cfg`. Если указано
+`true`, выйдите из активного окружения, сохраните его резервную копию за
+пределами проекта и создайте изолированное окружение командой
+`python3 -m venv .venv`. Повторите `./gateway setup` и проверьте результат
+командой `.venv/bin/python -m pip check`.
 
 ## Настройка
 
