@@ -3,7 +3,12 @@
   ansible.builtin.assert:
     that:
       - users_operation in ['reconcile', 'add', 'remove', 'list', 'export']
-      - users_operation in ['reconcile', 'list'] or (client_name | default('') is match('^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$'))
+      - users_operation in ['reconcile', 'list'] or (client_name | default('') is match('^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}\Z'))
+
+- name: Проверить выбранный вход
+  ansible.builtin.assert:
+    that: client_transport | default(client_transports | first) in client_transports
+  when: users_operation == 'add'
 
 - name: Проверить подключение к серверу клиентов
   ansible.builtin.ping:
@@ -20,18 +25,16 @@
   block:
     - name: Прочитать или создать клиента
       ansible.builtin.command:
-        argv:
-          - "{{ ansible_playbook_python }}"
-          - "{{ playbook_dir }}/../scripts/state.py"
-          - "{{ users_operation if users_operation == 'add' else ('revoke' if users_operation == 'remove' else 'read') }}"
-          - --state
-          - "{{ awg_state_dir }}/state.json"
-          - --name
-          - '{{ client_name | default("") }}'
+        argv: >-
+          {{ [ansible_playbook_python, playbook_dir ~ '/../scripts/state.py',
+              {'add': 'add', 'remove': 'revoke'}.get(users_operation, 'read'),
+              '--state', awg_state_dir ~ '/state.json', '--name', client_name | default('')]
+             + (['--transport', client_transport | default(client_transports | first)]
+                if users_operation == 'add' else []) }}
       delegate_to: localhost
       become: false
       register: users_state_result
-      changed_when: (users_state_result.stdout | from_json).changed
+      changed_when: users_state_result.rc == 0 and (users_state_result.stdout | from_json).changed
       no_log: true
 
     - name: Загрузить реестр
@@ -44,8 +47,8 @@
         that:
           - client_name in users_registry.clients
           - not users_registry.clients[client_name].get('revoked', false)
-        fail_msg: Клиент не найден.
-      when: users_operation == 'export'
+          - users_registry.clients[client_name].get('transport', 'awg') in client_transports
+      when: users_operation in ['add', 'export']
       no_log: true
 
     - name: Применить список клиентов
@@ -54,7 +57,15 @@
         tasks_from: clients
       vars:
         awg_registry: "{{ users_registry }}"
-      when: users_operation in ['add', 'remove', 'reconcile']
+      when: users_operation in ['add', 'remove', 'reconcile'] and 'awg' in client_transports
+
+    - name: Синхронизировать доступ Xray
+      ansible.builtin.include_role:
+        name: xray
+        tasks_from: configure
+      vars:
+        xray_registry: "{{ users_registry }}"
+      when: users_operation in ['add', 'remove', 'reconcile'] and 'xray' in client_transports
 
     - name: Завершить отзыв клиента
       ansible.builtin.command:
@@ -69,7 +80,7 @@
       delegate_to: localhost
       become: false
       register: users_remove_result
-      changed_when: (users_remove_result.stdout | from_json).changed
+      changed_when: users_remove_result.rc == 0 and (users_remove_result.stdout | from_json).changed
       no_log: true
       when: users_operation == 'remove'
 
@@ -83,13 +94,17 @@
 
     - name: Выдать профиль клиента
       ansible.builtin.include_tasks: export.yml
+      vars:
+        users_is_xray: "{{ users_registry.clients[client_name].get('transport', 'awg') == 'xray' }}"
+        users_profile_template: "{{ 'vless.url.j2' if users_is_xray else 'client.conf.j2' }}"
+        users_profile_extension: "{{ 'url' if users_is_xray else 'conf' }}"
       when: users_operation in ['add', 'export']
 
     - name: Показать клиентов
       ansible.builtin.debug:
         msg: |-
           {% for name, client in users_registry.clients | dictsort %}
-          {{ name }}: {{ client.address }}{{ ' (отозван)' if client.get('revoked', false) else '' }}
+          {{ name }}: {{ client.address | default('Xray') }}{{ ' (отозван)' if client.get('revoked', false) else '' }}
           {% endfor %}
       when: users_operation == 'list'
   always:

@@ -1,5 +1,5 @@
 ---
-- name: Проверить VPN
+- name: Проверить Gateway
   hosts: jump:gateway
   become: true
   gather_facts: true

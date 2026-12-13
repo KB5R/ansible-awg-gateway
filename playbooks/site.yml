@@ -1,5 +1,5 @@
 ---
-- name: Настроить VPN-инфраструктуру
+- name: Настроить инфраструктуру Gateway
   hosts: jump:gateway
   become: true
   gather_facts: true
@@ -25,7 +25,7 @@
           tags: [network, install]
       tags: [network, install]
 
-    - name: 03 | Настроить AWG
+    - name: 03 | Настроить транспорты
       ansible.builtin.include_role:
         name: awg
         apply:

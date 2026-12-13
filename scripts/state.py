@@ -11,8 +11,10 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import struct
 import tempfile
+import uuid
 import zlib
 
 from cryptography.hazmat.primitives import serialization
@@ -45,21 +47,37 @@ def atomic_write(path, data):
             os.unlink(temporary)
 
 
-def vpn_url(config):
+def amnezia_url(config):
     raw = config.encode('utf-8')
     packed = struct.pack('>I', len(raw)) + zlib.compress(raw, 8)
     return 'vpn://' + base64.urlsafe_b64encode(packed).decode().rstrip('=')
 
 
-def allocate(state, name):
+def reality_identity():
+    keys = keypair()
+    return {
+        **{field: value.translate(str.maketrans('+/', '-_')).rstrip('=')
+           for field, value in keys.items()},
+        'short_id': secrets.token_hex(8),
+    }
+
+
+def allocate(state, name, transport=None):
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}', name):
         raise ValueError('Client name must use 1-48 letters, digits, hyphens or underscores')
     if name in state['clients']:
         if state['clients'][name].get('revoked', False):
             raise ValueError('Client revocation is pending; finish client_remove first')
+        if transport and state['clients'][name].get('transport', 'awg') != transport:
+            raise ValueError('This name already belongs to another transport')
         return False
+    if transport == 'xray':
+        if 'xray' not in state:
+            raise ValueError('Install Xray before adding clients')
+        state['clients'][name] = {'transport': 'xray', 'id': str(uuid.uuid4())}
+        return True
     network = ipaddress.ip_network(state['client_subnet'])
-    occupied = {c['address'] for c in state['clients'].values()}
+    occupied = {c['address'] for c in state['clients'].values() if 'address' in c}
     occupied.update(state['reserved'])
     for address in network.hosts():
         if str(address) not in occupied:
@@ -74,17 +92,24 @@ def main():
     parser.add_argument('--state')
     parser.add_argument('--name')
     parser.add_argument('--conf')
+    parser.add_argument('--transport', choices=['awg', 'xray'])
+    parser.add_argument('--enable-xray', action='store_true')
     args = parser.parse_args()
     if args.operation == 'export':
         import qrcode
         path = Path(args.conf)
         config = path.read_text()
-        changed = atomic_write(path.with_suffix('.url'), (vpn_url(config) + '\n').encode())
+        is_xray = path.suffix == '.url'
+        if is_xray and not config.startswith('vless://'):
+            raise ValueError('Expected a VLESS URI')
+        changed = False
         # Native .conf QR is accepted by the standalone AWG apps.
         import io
-        image = qrcode.make(config)
+        image = qrcode.make(config.strip() if is_xray else config)
         output = io.BytesIO()
         image.save(output, format='PNG')
+        if not is_xray:
+            changed = atomic_write(path.with_suffix('.url'), (amnezia_url(config) + '\n').encode())
         changed = atomic_write(path.with_suffix('.png'), output.getvalue()) or changed
         print(json.dumps({'changed': changed}))
         return
@@ -112,8 +137,15 @@ def main():
             changed = True
     else:
         state = json.loads(path.read_text())
+    if args.operation == 'init' and args.enable_xray and 'xray' not in state:
+        state['xray'] = {
+            'client': reality_identity(),
+            'reverse': reality_identity(),
+            'reverse_id': str(uuid.uuid4()),
+        }
+        changed = True
     if args.operation == 'add':
-        changed = allocate(state, args.name)
+        changed = allocate(state, args.name, args.transport)
     elif args.operation == 'revoke':
         client = state['clients'].get(args.name)
         if client is not None and not client.get('revoked', False):

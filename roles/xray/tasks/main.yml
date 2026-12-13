@@ -1,0 +1,46 @@
+---
+- name: Установить зависимости Xray
+  ansible.builtin.apt:
+    name: [ca-certificates, unzip]
+    state: present
+
+- name: Создать каталоги Xray
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/awg-xray
+    - "/usr/local/lib/awg-xray/{{ xray_version }}"
+
+- name: Скачать проверенный архив Xray
+  ansible.builtin.get_url:
+    url: "https://github.com/XTLS/Xray-core/releases/download/{{ xray_version }}/{{ release.archive }}"
+    checksum: "sha256:{{ release.sha256 }}"
+    dest: "/var/cache/awg-xray-{{ xray_version }}.zip"
+    mode: "0600"
+  vars:
+    release: "{{ xray_release[ansible_facts.architecture] }}"
+
+- name: Извлечь Xray
+  ansible.builtin.unarchive:
+    src: "/var/cache/awg-xray-{{ xray_version }}.zip"
+    dest: "/usr/local/lib/awg-xray/{{ xray_version }}"
+    remote_src: true
+    include: [xray]
+    mode: "0755"
+
+- name: Настроить маршрутизацию Xray
+  ansible.builtin.template:
+    src: routes.sh.j2
+    dest: /usr/local/sbin/awg-xray-routes
+    mode: "0755"
+
+- name: Установить службу Xray
+  ansible.builtin.template:
+    src: xray.service.j2
+    dest: /etc/systemd/system/awg-xray.service
+    mode: "0644"
+
+- name: Применить настройки Xray
+  ansible.builtin.import_tasks: configure.yml

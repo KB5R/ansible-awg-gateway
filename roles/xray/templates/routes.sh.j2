@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+{% if 'jump' in group_names %}
+# The previous process keeps its own cleanup script across a configuration change.
+cleanup=/run/awg-xray-routes-down
+if [ -f "$cleanup" ]; then
+    sh "$cleanup"
+    rm -f "$cleanup"
+fi
+{% if backbone_transport == 'awg' or 'awg' in client_transports %}
+{% set table = awg_route_table if backbone_transport == 'awg' else xray_route_table %}
+if [ "$1" = up ]; then
+    umask 077
+    cat > "$cleanup" <<'END'
+ip rule del priority {{ xray_rule_priority | int }} fwmark {{ xray_route_table | int }} table {{ table | int }} 2>/dev/null || true
+{% if backbone_transport == 'xray' %}
+ip route del local default dev lo table {{ table | int }} 2>/dev/null || true
+{% endif %}
+END
+{% if backbone_transport == 'xray' %}
+    ip route replace local default dev lo table {{ table | int }}
+{% endif %}
+    ip rule add priority {{ xray_rule_priority | int }} fwmark {{ xray_route_table | int }} table {{ table | int }}
+fi
+{% endif %}
+{% endif %}

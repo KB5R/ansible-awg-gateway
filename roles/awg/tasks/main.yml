@@ -1,6 +1,7 @@
 ---
 - name: Установить AWG
   ansible.builtin.import_tasks: install.yml
+  when: backbone_transport == 'awg' or ('jump' in group_names and 'awg' in client_transports)
 
 - name: Создать каталог состояния
   ansible.builtin.file:
@@ -19,12 +20,16 @@
 
 - name: Проверить конфигурацию сервера
   ansible.builtin.stat:
-    path: "/etc/amnezia/amneziawg/{{ awg_backbone_interface }}.conf"
+    path: "{{ item }}"
+  loop:
+    - "/etc/amnezia/amneziawg/{{ awg_backbone_interface }}.conf"
+    - "/etc/amnezia/amneziawg/{{ awg_client_interface }}.conf"
+    - /etc/awg-xray/config.json
   register: awg_existing_config
 
 - name: Защитить существующие ключи
   ansible.builtin.assert:
-    that: awg_local_state.stat.exists or not awg_existing_config.stat.exists
+    that: awg_local_state.stat.exists or not (awg_existing_config.results | selectattr('stat.exists') | list)
     fail_msg: "Восстановите local/state.json из резервной копии: сервер уже настроен."
 
 - name: Заблокировать реестр
@@ -34,11 +39,14 @@
   become: false
   changed_when: false
 
-- name: Настроить интерфейсы AWG
+- name: Настроить транспорты и реестр
   block:
     - name: Создать или загрузить ключи
       ansible.builtin.command:
-        argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../scripts/state.py", init, --state, "{{ awg_state_dir }}/state.json"]
+        argv: >-
+          {{ [ansible_playbook_python, playbook_dir ~ '/../scripts/state.py', 'init',
+              '--state', awg_state_dir ~ '/state.json']
+             + (['--enable-xray'] if 'xray' in client_transports or backbone_transport == 'xray' else []) }}
         stdin: "{{ awg_address_plan | to_json }}"
       vars:
         awg_address_plan:
@@ -49,15 +57,42 @@
       become: false
       register: awg_state_result
       no_log: true
-      changed_when: (awg_state_result.stdout | from_json).changed
+      changed_when: awg_state_result.rc == 0 and (awg_state_result.stdout | from_json).changed
 
     - name: Загрузить реестр
       ansible.builtin.set_fact:
         awg_registry: "{{ (awg_state_result.stdout | from_json).state }}"
       no_log: true
 
-    - name: Настроить интерфейсы
+    - name: Найти ранее установленные службы
+      ansible.builtin.service_facts:
+
+    - name: Остановить отключённые транспорты
+      ansible.builtin.systemd_service:
+        name: "{{ item.name }}"
+        state: stopped
+        enabled: false
+      loop:
+        - name: "awg-quick@{{ awg_backbone_interface }}.service"
+          active: "{{ backbone_transport == 'awg' }}"
+        - name: "awg-quick@{{ awg_client_interface }}.service"
+          active: "{{ 'jump' in group_names and 'awg' in client_transports }}"
+        - name: awg-xray.service
+          active: "{{ backbone_transport == 'xray' or ('jump' in group_names and 'xray' in client_transports) }}"
+      when: not item.active and item.name in ansible_facts.services
+
+    - name: Настроить интерфейсы AWG
       ansible.builtin.include_tasks: configure.yml
+      when: backbone_transport == 'awg' or ('jump' in group_names and 'awg' in client_transports)
+
+    - name: Настроить Xray
+      ansible.builtin.include_role:
+        name: xray
+        apply:
+          tags: [install, awg]
+      vars:
+        xray_registry: "{{ awg_registry }}"
+      when: backbone_transport == 'xray' or ('jump' in group_names and 'xray' in client_transports)
   always:
     - name: Разблокировать реестр
       ansible.builtin.file:

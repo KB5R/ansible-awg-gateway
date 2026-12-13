@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Run the project with its own Python environment and Ansible CLI module."""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parent
+python = ROOT / '.venv/bin/python'
+if not python.is_file():
+    sys.exit('Создайте .venv по инструкции в README.md')
+if Path(sys.prefix) != ROOT / '.venv':
+    os.execv(python, [str(python), __file__, *sys.argv[1:]])
+
+from ansible.cli.playbook import PlaybookCLI
+
+parser = argparse.ArgumentParser(description=__doc__)
+commands = parser.add_subparsers(dest='operation', required=True)
+for command in ['install', 'validate', 'list', 'add', 'export', 'remove']:
+    sub = commands.add_parser(command)
+    if command in ('add', 'export', 'remove'):
+        sub.add_argument('name')
+    if command == 'add':
+        sub.add_argument('--transport', choices=('awg', 'xray'))
+    sub.add_argument('--inventory', default='inventory.ini')
+    sub.add_argument('--check-syntax', action='store_true')
+
+args = parser.parse_args()
+os.chdir(ROOT)
+os.environ['PATH'] = str(python.parent) + os.pathsep + os.environ['PATH']
+play = {'install': 'site', 'validate': 'validate'}.get(args.operation, 'clients')
+argv = ['ansible-playbook', '-i', args.inventory, f'playbooks/{play}.yml']
+settings = ROOT / 'local/transports.yml'
+if settings.is_file():
+    argv.extend(['-e', '@' + str(settings)])
+if args.check_syntax:
+    argv.append('--syntax-check')
+if play == 'site':
+    argv.extend(['--tags', 'install'])
+if play == 'clients':
+    extra = {}
+    if hasattr(args, 'name'):
+        extra['client_name'] = args.name
+    if getattr(args, 'transport', None):
+        extra['client_transport'] = args.transport
+    argv.extend(['--tags', 'client_' + args.operation, '-e', json.dumps(extra)])
+sys.exit(PlaybookCLI.cli_executor(argv))

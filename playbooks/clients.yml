@@ -1,5 +1,5 @@
 ---
-- name: Управление VPN-клиентами
+- name: Управление клиентами Gateway
   hosts: jump
   become: true
   gather_facts: false

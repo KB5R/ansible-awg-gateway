@@ -1,7 +1,15 @@
 #!/usr/sbin/nft -f
-# This project owns the firewall on dedicated VPN nodes.
+# This project owns the firewall on dedicated Gateway nodes.
 flush ruleset
 table inet awg_gateway {
+{% set awg_input = 'jump' in group_names and 'awg' in client_transports %}
+{% set xray_node = backbone_transport == 'xray' or ('jump' in group_names and 'xray' in client_transports) %}
+{% if awg_input %}
+{% include 'transports/awg.nft.j2' %}
+{% endif %}
+{% if xray_node %}
+{% include 'transports/xray.nft.j2' %}
+{% endif %}
   chain input {
     type filter hook input priority filter; policy drop;
     iifname "lo" accept
@@ -12,24 +20,34 @@ table inet awg_gateway {
     tcp dport {{ awg_ssh_port }} accept
     iifname "{{ awg_external_interface }}" udp sport 67 udp dport 68 accept
     iifname "{{ awg_external_interface }}" udp sport 547 udp dport 546 accept
-{% if 'jump' in group_names %}
-    udp dport {{ awg_client_listen_port }} accept
+{% if awg_input %}
+    jump awg_input
+{% endif %}
+{% if xray_node %}
+    jump xray_input
+{% endif %}
+{% if 'jump' in group_names and backbone_transport == 'awg' %}
     ip saddr {{ awg_gateway_public_ip }} udp dport {{ awg_backbone_listen_port }} accept
 {% endif %}
   }
   chain forward {
     type filter hook forward priority filter; policy drop;
-{% if 'jump' in group_names %}
-    iifname "{{ awg_client_interface }}" oifname != "{{ awg_backbone_interface }}" counter drop
-    iifname "{{ awg_client_interface }}" oifname "{{ awg_backbone_interface }}" ip saddr {{ awg_client_subnet }} accept
-    iifname "{{ awg_backbone_interface }}" oifname "{{ awg_client_interface }}" ip daddr {{ awg_client_subnet }} ct state established,related accept
-{% else %}
+{% if awg_input %}
+{% include 'transports/awg-forward.nft.j2' %}
+{% elif 'gateway' in group_names and backbone_transport == 'awg' %}
+{% if 'xray' in client_transports %}
+    iifname "{{ awg_backbone_interface }}" oifname "{{ awg_external_interface }}" ip saddr {{ awg_jump_address.split('/')[0] }} accept
+    iifname "{{ awg_external_interface }}" oifname "{{ awg_backbone_interface }}" ip daddr {{ awg_jump_address.split('/')[0] }} ct state established,related accept
+{% endif %}
     iifname "{{ awg_backbone_interface }}" oifname "{{ awg_external_interface }}" ip saddr {{ awg_client_subnet }} accept
     iifname "{{ awg_external_interface }}" oifname "{{ awg_backbone_interface }}" ip daddr {{ awg_client_subnet }} ct state established,related accept
 {% endif %}
   }
   chain output {
     type filter hook output priority filter; policy drop;
+{% if xray_node %}
+    meta skuid "awg-xray" jump xray_output
+{% endif %}
     oifname "lo" accept
     ct state established,related accept
     ip protocol icmp accept
@@ -38,6 +56,7 @@ table inet awg_gateway {
     oifname "{{ awg_external_interface }}" udp sport 546 udp dport 547 accept
     udp dport { 53, 123 } accept
     tcp dport { 53, 80, 443 } accept
+{% if backbone_transport == 'awg' %}
 {% if 'gateway' in group_names %}
     ip daddr {{ awg_jump_public_ip }} udp dport {{ awg_backbone_listen_port }} accept
 {% endif %}
@@ -45,10 +64,14 @@ table inet awg_gateway {
 {% if 'jump' in group_names %}
     oifname "{{ awg_backbone_interface }}" ip saddr {{ awg_client_subnet }} accept
 {% endif %}
+{% endif %}
   }
-{% if 'gateway' in group_names %}
+{% if 'gateway' in group_names and backbone_transport == 'awg' %}
   chain postrouting {
     type nat hook postrouting priority srcnat; policy accept;
+{% if 'xray' in client_transports %}
+    ip saddr {{ awg_jump_address.split('/')[0] }} oifname "{{ awg_external_interface }}" masquerade
+{% endif %}
     ip saddr {{ awg_client_subnet }} oifname "{{ awg_external_interface }}" masquerade
   }
 {% endif %}

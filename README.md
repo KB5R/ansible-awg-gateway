@@ -1,181 +1,192 @@
 # ansible-awg-gateway
 
-## Архитектура
+Двухузловой IPv4-шлюз для AmneziaVPN на Ubuntu 24.04. Ansible управляет
+доступом устройств, межсерверным каналом, маршрутизацией и nftables.
 
-Проект использует два сервера (`jump` и `gateway`) и два независимых туннеля AmneziaWG 3.1: клиентский доступ и межсерверный канал.
+**Межсерверное соединение всегда инициирует `gateway`.** Устройства знают адрес
+`jump`, а сайты видят публичный адрес `gateway`. Прямой выход клиентского
+трафика через внешний интерфейс `jump` запрещён.
 
-```text
-iPhone / Windows / Linux / Android / и тд
-          |
-          | AWG 3.1 (клиентский доступ)
-          v
-    ┌──────────────┐
-    │ jump         │
-    │              │
-    │ awg-client   │
-    │ awg-backbone │
-    └──────┬───────┘
-           ^
-           | backbone: AWG 3.1
-           | Инициатор — gateway
-           |
-    ┌──────┴───────┐
-    │ gateway      │
-    │              │
-    │ NAT          │
-    │ IP forwarding│
-    └──────┬───────┘
-           |
-           v
-      Внешняя сеть
+```mermaid
+flowchart LR
+    C[Устройства] -->|AWG 3.1 или VLESS REALITY| J[jump]
+    G[gateway] -->|Инициирует AWG или VLESS Reverse| J
+    J -.->|Запросы по открытому каналу| G
+    G --> I[Интернет]
 ```
 
-### Компоненты
+## Выбор транспорта
 
-- **jump** — точка входа, принимающая подключения устройств с любых публичных IP.
-- **awg-client** — интерфейс клиентского доступа на `jump`.
-- **awg-backbone** — интерфейс межсерверного канала на `jump`.
-- **backbone** — зашифрованный канал AWG 3.1 между `jump` и `gateway`.
-- **gateway** — выходной шлюз, инициирующий межсерверное соединение и обеспечивающий NAT и IP forwarding.
+На `jump` можно включить один или оба входа. Для всей установки выбирается
+один межсерверный транспорт. Переключение выполняется при развёртывании.
 
-### Принцип работы
+| Вход устройства | Канал от gateway к jump | Как передаются запросы |
+| --- | --- | --- |
+| AWG 3.1 | AWG 3.1 | Маршрутизация IPv4 и NAT на gateway |
+| Xray | AWG 3.1 | Маркированные соединения Xray через AWG и NAT |
+| AWG 3.1 | Xray Reverse | Перехват TCP и UDP через TPROXY на jump |
+| Xray | Xray Reverse | Проксирование TCP и UDP через обратное соединение |
 
-1. Устройство подключается к `jump` через AWG 3.1.
-2. `jump` направляет клиентский трафик через `backbone`.
-3. Межсерверный канал инициируется со стороны `gateway`.
-4. `gateway` обеспечивает выход во внешнюю сеть.
-5. Ответный трафик возвращается по тому же маршруту.
-
-После установления межсерверного соединения передача данных осуществляется в обоих направлениях.
-
-## Требования
-
-- Две выделенные VPS с публичными IPv4 и доступом по SSH-ключу.
-- На серверах — Ubuntu 24.04 и пользователь `root` либо пользователь с sudo.
-- На управляющем компьютере — Python 3, модуль `venv` и SSH-клиент.
-
-Проект управляет всем набором правил nftables. Серверы не должны использовать
-другой менеджер firewall. SSH-ключи необходимо установить самостоятельно:
-проект отключает парольную аутентификацию, но не добавляет ключи доступа.
+В режиме Xray Reverse выходные соединения открывает процесс Xray на
+`gateway`. Через прокси передаются TCP и UDP. Для проверки этого режима
+используйте HTTPS и DNS. Сквозной ICMP поддерживается в связке AWG с AWG.
+IPv6 устройств находится вне этой схемы.
 
 ## Установка
-В примерах используется вход на серверы от `root`.
 
-### 1. Подготовка SSH-доступа
+Потребуются две выделенные VPS с публичными IPv4, Ubuntu 24.04, SSH-ключами
+и доступом root или sudo. Проект управляет **всем набором правил nftables**
+и отключает парольный SSH. Сначала проверьте вход по ключу на оба узла
+и доступ к консоли провайдера.
 
-Установите публичный ключ и проверьте подключение к обоим серверам:
-
-### 2. Подготовка управляющего окружения
-
-Для управляющего компьютера на Ubuntu 24.04 системные зависимости устанавливаются так:
+На управляющей машине с Ubuntu 24.04 выполните из корня проекта:
 
 ```bash
 sudo apt update
 sudo apt install python3 python3-venv openssh-client
-```
-
-Создайте окружение проекта и установите зависимости:
-
-```bash
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements-controller.txt
-ansible-galaxy collection install -r collections/requirements.yml
+.venv/bin/python -m pip install -r requirements-controller.txt
+.venv/bin/ansible-galaxy collection install -r collections/requirements.yml
+cp -n inventory.ini.example inventory.ini
 ```
 
-`requirements-controller.txt` устанавливает Ansible, библиотеку `cryptography`
-для генерации ключей и `qrcode[pil]` для экспорта QR-кодов.
-`collections/requirements.yml` содержит коллекции модулей, используемых ролями.
+В `inventory.ini` заполните `ansible_host`, `ansible_user`, путь к SSH-ключу
+и `awg_external_interface` для каждого узла. Имя интерфейса указано после
+`dev` в выводе `ip route show default`. В каждой группе должен быть один узел.
 
-Окружение `.venv` изолирует эти зависимости от системных Python-пакетов.
-Активация добавляет его команды в `PATH`, поэтому Ansible запускается обычной
-командой `ansible-playbook`. В каждом новом терминале перед работой с проектом
-достаточно выполнить `source .venv/bin/activate`; повторная установка не требуется.
+Команда `./gateway` запускает Python из `.venv` и вызывает модуль Ansible из
+этого окружения. Она работает без активации окружения. Для запуска этапов
+вручную используйте `.venv/bin/python -m ansible.cli.playbook`.
 
-### 3. Настройка inventory
+### Настройка
 
-Создайте `inventory.ini` в корне репозитория:
+По умолчанию включён AWG на обоих участках. Общие значения находятся в
+[group_vars/all.yml](group_vars/all.yml). Для локальных настроек создайте
+каталог `mkdir -p -m 700 local` и файл `local/transports.yml`. Команда
+`./gateway` автоматически передаёт этот файл Ansible. При ручном запуске
+добавьте `-e @local/transports.yml`. Файл исключён из Git.
 
-```ini
-[jump]
-jump-node ansible_host=JUMP_IP awg_external_interface=eth0
+Пример `local/transports.yml` для двух входов и Xray Reverse
 
-[gateway]
-gateway-node ansible_host=GATEWAY_IP awg_external_interface=eth0
-
-[all:vars]
-ansible_user=root
-ansible_ssh_private_key_file=/home/USER/.ssh/id_ed25519
+```yaml
+client_transports: [awg, xray]
+backbone_transport: xray
+xray_server_name: "tls.example.org"
+xray_target_ip: "192.0.2.20"
 ```
 
-Замените IP-адреса и путь к приватному ключу. Для каждого сервера укажите имя
-внешнего интерфейса: в выводе `ip route show default` оно следует после `dev`.
-Подсети, порты, MTU и DNS задаются в `group_vars/all.yml`.
-Ansible автоматически читает `inventory.ini` через `ansible.cfg`.
+Значения TLS в примере демонстрационные. Для REALITY укажите имя и IPv4
+доступного с `jump` TLS-узла, которым вы управляете. Он должен отвечать на
+TCP 443, поддерживать TLS 1.3, HTTP/2 и предъявлять сертификат для заданного
+имени. Проверьте соответствие имени и адреса перед установкой. Для режима
+только Xray задайте `client_transports: [xray]`. Для обратного канала AWG
+задайте `backbone_transport: awg`.
 
-Проверьте доступность серверов:
+| Порт по умолчанию | Кто подключается к jump | Когда открыт |
+| --- | --- | --- |
+| 22/TCP | Администратор | SSH на обоих узлах |
+| 51820/UDP | Устройства | Включён вход AWG |
+| 443/TCP | Устройства | Включён вход Xray |
+| 51821/UDP | Только адрес gateway | Выбран backbone AWG |
+| 8443/TCP | Только адрес gateway | Выбран Xray Reverse |
+
+Для Xray на `jump` служебный порт TPROXY доступен через внутреннюю
+маршрутизацию. У `gateway` нет входящего правила для нового соединения
+backbone. Служебное соединение REALITY к TLS-узлу и ответы подключённым
+устройствам отделены от пользовательского выхода.
+
+### Развёртывание
 
 ```bash
-ansible all -m ping
+./gateway install --check-syntax
+./gateway install
+./gateway validate
 ```
 
-### 4. Развёртывание и проверка
+Первая команда проверяет синтаксис локально. Следующие две работают с VPS.
+Установка выполняется последовательно на узлах. Перед применением nftables
+проверяется синтаксис, после применения Ansible открывает новый SSH-сеанс.
+При потере доступа прежние правила восстанавливаются по таймеру через 120 с.
+Откат относится к firewall. Смена транспорта может прервать текущие сеансы.
 
-Выполните этапы последовательно. При ошибке устраните причину перед переходом
-к следующей команде.
+После изменения набора транспортов повторите полный `./gateway install`.
+Ansible остановит отключённые службы и применит правила выбранного режима.
+Существующие записи устройств сохраняются. Повторное включение входа
+возвращает доступ его действующим клиентам.
+
+## Устройства и AmneziaVPN
+
+Для каждого устройства и транспорта используйте уникальное имя.
+Команды выпускают профиль доступа. AWG использует пару ключей X25519,
+VLESS использует UUID и публичные параметры REALITY. Клиентский сертификат
+X.509 для этих двух протоколов не требуется.
 
 ```bash
-ansible-playbook playbooks/site.yml --tags ssh
-ansible-playbook playbooks/site.yml --tags firewall
-ansible-playbook playbooks/site.yml --tags network
-ansible-playbook playbooks/site.yml --tags awg
-ansible-playbook playbooks/validate.yml
+./gateway add phone --transport awg
+./gateway add phone-xray --transport xray
+./gateway list
+./gateway export phone-xray
+./gateway remove phone-xray
 ```
 
-Исходники AWG собираются непосредственно на VPS. Первая сборка может занять
-несколько минут. Проверочный playbook проверяет службы, связь между узлами,
-маршрутизацию и внешний IP выхода через `gateway`.
+Без `--transport` команда добавления выбирает первый включённый вход.
+Повторное добавление с тем же именем и транспортом сохраняет ключи или UUID.
+Смена транспорта требует отдельного имени. Изменение состава пользователей
+Xray перезапускает службу на `jump`, включая обратное соединение, если оно
+включено. AWG синхронизирует список через `awg syncconf`.
 
-Все этапы установки также доступны одной командой:
+Файлы находятся в `local/clients/<имя>/`.
+
+| Формат | AWG | Xray |
+| --- | --- | --- |
+| `.conf` | Конфигурация AWG | — |
+| `.url` | Ссылка `vpn://` | Ссылка `vless://` |
+| `.png` | QR с текстом профиля | QR со ссылкой VLESS |
+
+В AmneziaVPN выберите добавление подключения по ключу и вставьте содержимое
+`.url`. Для AWG доступен также импорт файла `.conf`. При использовании QR
+сканируйте его только на устройстве владельца. После изменения публичного
+адреса, имени TLS или порта повторите экспорт и импорт на устройстве.
+
+Реестр `local/state.json` содержит приватные ключи. Храните защищённую
+резервную копию всего `local/`. Файлы профилей, QR и ссылки дают доступ
+к Gateway. Каталог `local/`, файл `inventory.ini` и `.venv/` исключены из Git.
+
+## Проверки и ограничения
+
+На 13 декабря 2026 года для установки закреплён
+[Xray-core v26.11.9](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9)
+с SHA-256 для Linux amd64 и arm64. Формат VLESS сверялся с
+[импортом AmneziaVPN 5.1.1.10](https://github.com/amnezia-vpn/amnezia-client/blob/5.1.1.10/client/core/utils/serialization/vless.cpp).
+Управление обратным каналом описано в документации
+[VLESS inbound](https://xtls.github.io/en/config/inbounds/vless.html) и
+[VLESS outbound](https://xtls.github.io/en/config/outbounds/vless.html).
+
+Локальный тест использует временный реестр, проверяет повторный выпуск,
+отзыв, конфигурации Xray и загрузку nftables в изолированных сетевых
+пространствах Linux. Требуются `unshare`, `nft` и распакованный бинарник Xray.
 
 ```bash
-ansible-playbook playbooks/site.yml --tags install
+.venv/bin/python checks/transports.py /path/to/xray
 ```
 
-## Управление устройствами
+На локальном стенде проверены HTTP и UDP для четырёх комбинаций и отказ
+новых HTTP-запросов при потере канала. Стенд использовал настоящий Xray
+и пары veth вместо криптографического AWG. Проверка `./gateway validate` для
+Reverse подтверждает состояние службы и TCP-соединения. Для приёмки
+нужно проверить импорт на устройстве, DNS, загрузку по HTTPS и совпадение
+внешнего IPv4 с адресом `gateway` в каждом выбранном режиме.
 
-Добавление устройства:
+### Что известно о фильтрации
 
-```bash
-.venv/bin/ansible-playbook playbooks/clients.yml --tags client_add -e client_name=iphone
-```
-
-Результат сохраняется в `local/clients/iphone/`:
-
-| Файл | Назначение |
-| --- | --- |
-| `iphone.png` | QR-код для импорта в AmneziaWG |
-| `iphone.conf` | Профиль подключения |
-| `iphone.url` | Ссылка подключения |
-
-Для каждого устройства используйте отдельное имя. Повторное добавление с тем же
-именем сохраняет существующие ключи и адрес.
-
-Просмотр списка, повторный экспорт и отзыв доступа:
-
-```bash
-.venv/bin/ansible-playbook playbooks/clients.yml --tags client_list
-.venv/bin/ansible-playbook playbooks/clients.yml --tags client_export -e client_name=iphone
-.venv/bin/ansible-playbook playbooks/clients.yml --tags client_remove -e client_name=iphone
-```
-
-Экспорт использует тот же Python, которым запущен Ansible. Если Ansible сообщает
-об отсутствующей зависимости для QR, установите зависимости в окружение проекта
-командой `.venv/bin/python -m pip install -r requirements-controller.txt`, затем
-повторите `client_export` с именем уже добавленного клиента.
-
-Каталог `local/` содержит приватные ключи и реестр устройств: храните его резервную
-копию в защищённом месте. `local/` и `inventory.ini` исключены из Git.
+[AWG 3.1](https://docs.amnezia.org/documentation/amnezia-wg/) и
+[REALITY](https://xtls.github.io/en/config/transports/reality.html)
+используют разные способы защиты транспортного соединения. У них общий
+адрес входа. Фильтрация адреса может затронуть оба варианта. В
+[полевом отчёте от 8 декабря 2026 года](https://github.com/XTLS/Xray-core/discussions/7598)
+описаны сбои на нескольких сетях. Авторы не смогли установить, на каком
+оборудовании происходила фильтрация. Незаметность для сканеров и стабильность
+на конкретном провайдере требуют отдельных измерений.
 
 ## Лицензия
 

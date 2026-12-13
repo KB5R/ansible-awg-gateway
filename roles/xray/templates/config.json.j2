@@ -1,0 +1,95 @@
+{% set jump = 'jump' in group_names %}
+{% set reverse = backbone_transport == 'xray' %}
+{% set keys = xray_registry.xray %}
+{% macro server(profile, port, accounts, tag) -%}
+{
+  "tag": "{{ tag }}", "listen": "0.0.0.0", "port": {{ port | int }},
+  "protocol": "vless",
+  "settings": {"decryption": "none", "clients": {{ accounts | tojson }}},
+  "streamSettings": {
+    "network": "tcp", "security": "reality",
+    "realitySettings": {
+      "target": "{{ xray_target_ip }}:443",
+      "serverNames": [{{ xray_server_name | tojson }}],
+      "privateKey": {{ profile.private | tojson }},
+      "shortIds": [{{ profile.short_id | tojson }}]
+    }
+  }
+}
+{%- endmacro %}
+{
+  "log": {"loglevel": "warning", "access": "none"},
+{% if jump %}
+  "inbounds": [
+{% if 'xray' in client_transports %}
+{% set accounts = [] %}
+{% for name, client in xray_registry.clients | dictsort %}
+{% if client.get('transport') == 'xray' and not client.get('revoked', false) %}
+{% set _ = accounts.append({'id': client.id, 'flow': 'xtls-rprx-vision'}) %}
+{% endif %}
+{% endfor %}
+    {{ server(keys.client, xray_client_port, accounts, 'devices') }}{{ ',' if reverse else '' }}
+{% endif %}
+{% if reverse %}
+    {{ server(keys.reverse, xray_reverse_port, [{'id': keys.reverse_id, 'reverse': {'tag': 'via-gateway'}}], 'backbone') }}
+{% if 'awg' in client_transports %}
+    ,{
+      "tag": "transparent", "listen": "0.0.0.0", "port": {{ xray_tproxy_port | int }},
+      "protocol": "dokodemo-door",
+      "settings": {"network": "tcp,udp", "followRedirect": true},
+      "streamSettings": {"sockopt": {"tproxy": "tproxy"}}
+    }
+{% endif %}
+{% endif %}
+  ],
+  "outbounds": [
+    {"tag": "deny", "protocol": "blackhole"}
+{% if not reverse %}
+    ,{
+      "tag": "via-gateway", "protocol": "freedom",
+      "sendThrough": "{{ awg_jump_address.split('/')[0] }}",
+      "settings": {"domainStrategy": "ForceIPv4"},
+      "streamSettings": {"sockopt": {"mark": {{ xray_route_table | int }}}}
+    }
+{% endif %}
+  ],
+{% if not reverse %}
+  "dns": {"servers": {{ awg_dns | tojson }}, "queryStrategy": "UseIPv4", "tag": "dns"},
+{% endif %}
+  "routing": {"rules": [
+    {"type": "field", "inboundTag": ["devices", "transparent", "dns"], "outboundTag": "via-gateway"}
+  ]}
+{% else %}
+  "outbounds": [
+    {"tag": "deny", "protocol": "blackhole"},
+    {
+      "tag": "internet", "protocol": "freedom",
+      "settings": {
+        "domainStrategy": "ForceIPv4",
+        "finalRules": [
+          {"action": "block", "ip": ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/3", "{{ awg_jump_public_ip }}/32", "{{ awg_gateway_public_ip }}/32"]},
+          {"action": "allow", "network": "tcp,udp", "ip": ["0.0.0.0/0"]}
+        ]
+      }
+    },
+    {
+      "tag": "register", "protocol": "vless",
+      "settings": {
+        "address": "{{ awg_jump_public_ip }}", "port": {{ xray_reverse_port | int }},
+        "id": {{ keys.reverse_id | tojson }}, "encryption": "none",
+        "reverse": {"tag": "from-jump"}
+      },
+      "streamSettings": {
+        "network": "tcp", "security": "reality",
+        "realitySettings": {
+          "serverName": {{ xray_server_name | tojson }}, "fingerprint": "firefox",
+          "password": {{ keys.reverse.public | tojson }}, "shortId": {{ keys.reverse.short_id | tojson }}
+        }
+      }
+    }
+  ],
+  "routing": {"rules": [
+    {"type": "field", "inboundTag": ["from-jump"], "outboundTag": "internet"}
+  ]}
+{% endif %}
+}

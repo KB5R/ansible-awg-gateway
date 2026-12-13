@@ -1,0 +1,75 @@
+---
+- name: Применить настройки Xray под блокировкой реестра
+  ignore_unreachable: true
+  block:
+    - name: Проверить и установить конфигурацию Xray
+      ansible.builtin.template:
+        src: config.json.j2
+        dest: /etc/awg-xray/config.json
+        group: awg-xray
+        mode: "0640"
+        validate: "/usr/local/lib/awg-xray/{{ xray_version }}/xray run -test -format json -config %s"
+      no_log: true
+      register: xray_config
+
+    - name: Прервать обновление при потере связи
+      ansible.builtin.fail:
+        msg: Потеря связи при записи конфигурации Xray.
+      when: xray_config is unreachable
+
+    - name: Сравнить настройки с последним успешным запуском
+      ansible.builtin.command:
+        argv:
+          - sha256sum
+          - /etc/awg-xray/config.json
+          - /etc/systemd/system/awg-xray.service
+          - /usr/local/sbin/awg-xray-routes
+          - "/usr/local/lib/awg-xray/{{ xray_version }}/xray"
+      changed_when: false
+      register: xray_checksums
+
+    - name: Проверить необходимость перезапуска
+      ansible.builtin.command: cmp -s /etc/awg-xray/applied.sha256 -
+      args:
+        stdin: "{{ xray_checksums.stdout }}"
+      changed_when: false
+      failed_when: xray_pending.rc not in [0, 1, 2]
+      register: xray_pending
+
+    - name: Проверить доступность узла после сравнения
+      ansible.builtin.fail:
+        msg: Потеря связи при проверке состояния Xray.
+      when: xray_pending is unreachable
+
+    - name: Запустить Xray с актуальной конфигурацией
+      ansible.builtin.systemd_service:
+        name: awg-xray.service
+        enabled: true
+        daemon_reload: true
+        state: "{{ 'restarted' if xray_pending.rc != 0 else 'started' }}"
+      register: xray_service_result
+
+    - name: Проверить запуск службы
+      ansible.builtin.systemd_service:
+        name: awg-xray.service
+      register: xray_active
+      failed_when: xray_active.status.ActiveState != 'active'
+      when: xray_service_result is reachable
+
+    - name: Прервать обновление при потере связи со службой
+      ansible.builtin.fail:
+        msg: Потеря связи при применении конфигурации Xray.
+      when: xray_service_result is unreachable or xray_active is unreachable
+
+    - name: Сохранить контрольные суммы применённой конфигурации
+      ansible.builtin.copy:
+        content: "{{ xray_checksums.stdout }}\n"
+        dest: /etc/awg-xray/applied.sha256
+        mode: "0600"
+      register: xray_applied
+      when: xray_pending.rc != 0
+
+    - name: Проверить завершение синхронизации
+      ansible.builtin.fail:
+        msg: Потеря связи при сохранении состояния Xray.
+      when: xray_applied is unreachable

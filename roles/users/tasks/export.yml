@@ -9,8 +9,8 @@
 
 - name: Сохранить профиль клиента
   ansible.builtin.template:
-    src: client.conf.j2
-    dest: "{{ awg_state_dir }}/clients/{{ client_name }}/{{ client_name }}.conf"
+    src: "{{ users_profile_template }}"
+    dest: "{{ awg_state_dir }}/clients/{{ client_name }}/{{ client_name }}.{{ users_profile_extension }}"
     mode: "0600"
   delegate_to: localhost
   become: false
@@ -25,7 +25,7 @@
           - "{{ playbook_dir }}/../scripts/state.py"
           - export
           - --conf
-          - "{{ awg_state_dir }}/clients/{{ client_name }}/{{ client_name }}.conf"
+          - "{{ awg_state_dir }}/clients/{{ client_name }}/{{ client_name }}.{{ users_profile_extension }}"
       delegate_to: localhost
       become: false
       no_log: true
@@ -45,7 +45,7 @@
           В Python {{ ansible_playbook_python }} отсутствует зависимость для QR.
           Установите зависимости командой
           .venv/bin/python -m pip install -r requirements-controller.txt
-          и запустите playbook через .venv/bin/ansible-playbook.
+          и повторите ./gateway export {{ client_name }}.
           {% else %}
           Не удалось создать QR и ссылку для клиента {{ client_name }}
           (код выхода {{ users_export_result.rc | default('не получен') }}).
@@ -53,4 +53,4 @@
 
 - name: Показать путь к профилю
   ansible.builtin.debug:
-    msg: "Клиент {{ client_name }}: {{ awg_state_dir }}/clients/{{ client_name }}/ (conf, png, url)."
+    msg: "Клиент {{ client_name }}: {{ awg_state_dir }}/clients/{{ client_name }}/"

@@ -6,6 +6,22 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Подготовить пользователя для правил Xray
+  when: backbone_transport == 'xray' or ('jump' in group_names and 'xray' in client_transports)
+  block:
+    - name: Создать группу Xray
+      ansible.builtin.group:
+        name: awg-xray
+        system: true
+
+    - name: Создать системного пользователя Xray
+      ansible.builtin.user:
+        name: awg-xray
+        group: awg-xray
+        system: true
+        create_home: false
+        shell: /usr/sbin/nologin
+
 - name: Создать каталог firewall
   ansible.builtin.file:
     path: /var/lib/awg-firewall

@@ -32,6 +32,7 @@
   register: awg_service_override
 
 - name: Обновить конфигурацию backbone
+  when: backbone_transport == 'awg'
   ansible.builtin.template:
     src: backbone.conf.j2
     dest: "/etc/amnezia/amneziawg/{{ awg_backbone_interface }}.conf"
@@ -41,6 +42,7 @@
   register: awg_backbone_config
 
 - name: Запустить backbone
+  when: backbone_transport == 'awg'
   ansible.builtin.systemd_service:
     name: "awg-quick@{{ awg_backbone_interface }}"
     enabled: true
@@ -53,7 +55,7 @@
     dest: "/etc/amnezia/amneziawg/{{ awg_client_interface }}.conf"
     mode: "0600"
     validate: /usr/local/sbin/awg-validate-config %s
-  when: "'jump' in group_names"
+  when: "'jump' in group_names and 'awg' in client_transports"
   no_log: true
   register: awg_client_config
 
@@ -62,8 +64,9 @@
     name: "awg-quick@{{ awg_client_interface }}"
     enabled: true
     state: "{{ 'restarted' if awg_client_config.changed else 'started' }}"
-  when: "'jump' in group_names"
+  when: "'jump' in group_names and 'awg' in client_transports"
 
 - name: Проверить интерфейс backbone
+  when: backbone_transport == 'awg'
   ansible.builtin.command: "ip link show {{ awg_backbone_interface }}"
   changed_when: false

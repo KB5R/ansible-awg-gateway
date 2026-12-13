@@ -1,0 +1,1 @@
+vless://{{ users_registry.clients[client_name].id }}@{{ awg_jump_public_ip }}:{{ xray_client_port }}?encryption=none&security=reality&type=tcp&flow=xtls-rprx-vision&sni={{ xray_server_name }}&fp=firefox&pbk={{ users_registry.xray.client.public }}&sid={{ users_registry.xray.client.short_id }}#{{ client_name }}

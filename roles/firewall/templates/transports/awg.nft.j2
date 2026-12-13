@@ -1,0 +1,5 @@
+{% if 'jump' in group_names and 'awg' in client_transports %}
+  chain awg_input {
+    iifname "{{ awg_external_interface }}" udp dport {{ awg_client_listen_port }} accept
+  }
+{% endif %}

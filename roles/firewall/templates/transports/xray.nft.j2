@@ -1,0 +1,39 @@
+  chain xray_input {
+{% if 'jump' in group_names %}
+{% if 'xray' in client_transports %}
+    iifname "{{ awg_external_interface }}" ip protocol tcp tcp dport {{ xray_client_port | int }} accept
+{% endif %}
+{% if backbone_transport == 'xray' %}
+    iifname "{{ awg_external_interface }}" ip saddr {{ awg_gateway_public_ip }} tcp dport {{ xray_reverse_port | int }} accept
+{% if 'awg' in client_transports %}
+    iifname "{{ awg_client_interface }}" meta mark {{ xray_route_table | int }} accept
+{% endif %}
+{% endif %}
+{% endif %}
+  }
+  chain xray_output {
+{% if 'jump' in group_names %}
+    ct direction reply ct state established,related accept
+{% if 'awg' in client_transports %}
+    oifname "{{ awg_client_interface }}" ip daddr {{ awg_client_subnet }} accept
+{% endif %}
+{% if backbone_transport == 'awg' %}
+    oifname "{{ awg_backbone_interface }}" ip saddr {{ awg_jump_address.split('/')[0] }} accept
+{% endif %}
+    oifname "{{ awg_external_interface }}" ip daddr {{ xray_target_ip }} tcp dport 443 meta mark 0 accept
+{% else %}
+    oifname "{{ awg_external_interface }}" ip daddr {{ awg_jump_public_ip }} tcp dport {{ xray_reverse_port | int }} accept
+    oifname "lo" ip daddr 127.0.0.53 udp dport 53 accept
+    oifname "lo" ip daddr 127.0.0.53 tcp dport 53 accept
+    ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } drop
+    oifname "{{ awg_external_interface }}" ip protocol { tcp, udp } accept
+{% endif %}
+    counter drop
+  }
+{% if 'jump' in group_names and backbone_transport == 'xray' and 'awg' in client_transports %}
+  chain capture_awg {
+    type filter hook prerouting priority mangle; policy accept;
+    iifname "{{ awg_client_interface }}" ip saddr {{ awg_client_subnet }} meta l4proto { tcp, udp } tproxy ip to :{{ xray_tproxy_port | int }} meta mark set {{ xray_route_table | int }} accept
+    iifname "{{ awg_client_interface }}" drop
+  }
+{% endif %}

@@ -1,0 +1,7 @@
+{% if backbone_transport == 'awg' %}
+    iifname "{{ awg_client_interface }}" oifname != "{{ awg_backbone_interface }}" counter drop
+    iifname "{{ awg_client_interface }}" oifname "{{ awg_backbone_interface }}" ip saddr {{ awg_client_subnet }} accept
+    iifname "{{ awg_backbone_interface }}" oifname "{{ awg_client_interface }}" ip daddr {{ awg_client_subnet }} ct state established,related accept
+{% else %}
+    iifname "{{ awg_client_interface }}" counter drop
+{% endif %}
