@@ -39,14 +39,40 @@ IPv6 устройств находится вне этой схемы.
 и отключает парольный SSH. Сначала проверьте вход по ключу на оба узла
 и доступ к консоли провайдера.
 
-На управляющей машине с Ubuntu 24.04 выполните из корня проекта:
+### Зависимости управляющей машины
+
+На Ubuntu 24.04 установите Python, поддержку виртуальных окружений и SSH-клиент.
+Выполните из корня проекта:
 
 ```bash
 sudo apt update
-sudo apt install python3 python3-venv openssh-client
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-controller.txt
-.venv/bin/ansible-galaxy collection install -r collections/requirements.yml
+sudo apt install python3 python3-venv openssh-client ca-certificates
+./gateway setup
+./gateway install --check-syntax --inventory inventory.ini.example
+```
+
+`./gateway setup` работает локально. Команда создаёт `.venv`, устанавливает
+Python-пакеты из [requirements-controller.txt](requirements-controller.txt),
+проверяет зависимости через `pip check` и устанавливает коллекции из
+[collections/requirements.yml](collections/requirements.yml) в `.venv/collections`.
+Для первой установки нужен доступ к PyPI и Ansible Galaxy.
+
+| Зависимость | Для чего нужна |
+| --- | --- |
+| `ansible-core` | Запуск плейбуков через Python |
+| `cryptography` | Генерация ключей X25519 |
+| `qrcode[pil]` | Создание QR-кодов в PNG |
+| `ansible.posix`, `community.general` | Настройка сети, сборка и загрузка модуля AWG |
+
+После обновления проекта или прерванной установки повторите `./gateway setup`.
+Команда использует существующее окружение. В новом терминале достаточно
+перейти в каталог проекта и вызвать `./gateway` с нужной командой.
+
+### Настройка
+
+Создайте локальный inventory из примера. Ключ `-n` сохраняет существующий файл.
+
+```bash
 cp -n inventory.ini.example inventory.ini
 ```
 
@@ -57,8 +83,6 @@ cp -n inventory.ini.example inventory.ini
 Команда `./gateway` запускает Python из `.venv` и вызывает модуль Ansible из
 этого окружения. Она работает без активации окружения. Для запуска этапов
 вручную используйте `.venv/bin/python -m ansible.cli.playbook`.
-
-### Настройка
 
 По умолчанию включён AWG на обоих участках. Общие значения находятся в
 [group_vars/all.yml](group_vars/all.yml). Для локальных настроек создайте

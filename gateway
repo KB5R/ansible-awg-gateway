@@ -4,19 +4,30 @@ import argparse
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
 python = ROOT / '.venv/bin/python'
-if not python.is_file():
-    sys.exit('Создайте .venv по инструкции в README.md')
-if Path(sys.prefix) != ROOT / '.venv':
-    os.execv(python, [str(python), __file__, *sys.argv[1:]])
 
-from ansible.cli.playbook import PlaybookCLI
+
+def setup():
+    if not python.is_file():
+        subprocess.run([sys.executable, '-m', 'venv', '.venv'], check=True)
+    elif not (python.parent / 'pip').is_file():
+        subprocess.run([python, '-m', 'ensurepip', '--default-pip'], check=True)
+    subprocess.run([python, '-m', 'pip', 'install', '-r', 'requirements-controller.txt'], check=True)
+    subprocess.run([python, '-m', 'pip', 'check'], check=True)
+    subprocess.run([
+        python, '-m', 'ansible.cli.galaxy', 'collection', 'install',
+        '-r', 'collections/requirements.yml', '-p', '.venv/collections',
+    ], check=True, env={**os.environ, 'ANSIBLE_COLLECTIONS_PATH': str(ROOT / '.venv/collections')})
+    print('Окружение готово. Следующий шаг описан в разделе «Настройка» README.md.')
+
 
 parser = argparse.ArgumentParser(description=__doc__)
 commands = parser.add_subparsers(dest='operation', required=True)
+commands.add_parser('setup', help='Установить зависимости на управляющей машине')
 for command in ['install', 'validate', 'list', 'add', 'export', 'remove']:
     sub = commands.add_parser(command)
     if command in ('add', 'export', 'remove'):
@@ -28,6 +39,23 @@ for command in ['install', 'validate', 'list', 'add', 'export', 'remove']:
 
 args = parser.parse_args()
 os.chdir(ROOT)
+if args.operation == 'setup':
+    try:
+        setup()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    sys.exit(0)
+
+if not python.is_file():
+    sys.exit('Для установки зависимостей выполните ./gateway setup')
+if Path(sys.prefix) != ROOT / '.venv':
+    os.execv(python, [str(python), str(ROOT / 'gateway'), *sys.argv[1:]])
+
+try:
+    from ansible.cli.playbook import PlaybookCLI
+except ModuleNotFoundError as error:
+    sys.exit(f'Отсутствует модуль {error.name}. Выполните ./gateway setup')
+
 os.environ['PATH'] = str(python.parent) + os.pathsep + os.environ['PATH']
 play = {'install': 'site', 'validate': 'validate'}.get(args.operation, 'clients')
 argv = ['ansible-playbook', '-i', args.inventory, f'playbooks/{play}.yml']
