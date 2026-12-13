@@ -25,17 +25,29 @@ def setup():
     print('Окружение готово. Следующий шаг описан в разделе «Настройка» README.md.')
 
 
-parser = argparse.ArgumentParser(description=__doc__)
+parser = argparse.ArgumentParser(description='Управление двухузловым Gateway и профилями устройств.')
 commands = parser.add_subparsers(dest='operation', required=True)
 commands.add_parser('setup', help='Установить зависимости на управляющей машине')
-for command in ['install', 'validate', 'list', 'add', 'export', 'remove']:
-    sub = commands.add_parser(command)
+operations = {
+    'install': 'Применить настройки обоих серверов и общего канала',
+    'validate': 'Проверить службы и связь между серверами',
+    'list': 'Показать зарегистрированные устройства',
+    'add': 'Выпустить профиль подключения устройства к jump',
+    'export': 'Повторно создать файлы существующего профиля',
+    'remove': 'Отозвать доступ и удалить файлы профиля',
+}
+for command, description in operations.items():
+    sub = commands.add_parser(command, help=description, description=description)
     if command in ('add', 'export', 'remove'):
-        sub.add_argument('name')
+        sub.add_argument('name', help='Имя профиля устройства')
     if command == 'add':
-        sub.add_argument('--transport', choices=('awg', 'xray'))
-    sub.add_argument('--inventory', default='inventory.ini')
-    sub.add_argument('--check-syntax', action='store_true')
+        sub.add_argument(
+            '--client-transport', '--transport', dest='transport', choices=('awg', 'xray'),
+            help='Вход устройства на jump. По умолчанию первый из client_transports. '
+                 'Общий канал gateway → jump задаётся параметром backbone_transport.',
+        )
+    sub.add_argument('--inventory', default='inventory.ini', help='Файл узлов (по умолчанию inventory.ini)')
+    sub.add_argument('--check-syntax', action='store_true', help='Проверить синтаксис локально')
 
 args = parser.parse_args()
 os.chdir(ROOT)
