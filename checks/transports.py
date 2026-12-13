@@ -32,13 +32,28 @@ def check(directory):
 
     registry('init')
     original = registry('add', '--name', 'legacy')['state']
-    upgraded = registry('init', '--enable-xray')['state']
+    # Simulate the registry format deployed before per-profile routing.
+    del original['clients']['legacy']['backbone']
+    (directory / 'state.json').write_text(json.dumps(original))
+    upgraded = registry('init', '--enable-xray', '--legacy-backbone', 'xray')['state']
+    original['clients']['legacy']['backbone'] = 'xray'
     assert all(upgraded[key] == value for key, value in original.items())
     assert not registry('init', '--enable-xray')['changed']
     request = ['--name', 'phone', '--transport', 'xray']
     state = registry('add', *request)['state']
     assert not registry('add', *request)['changed']
     assert registry('add', '--name', 'other')['state']['clients']['other']['address'] == '10.70.0.3'
+    registry('add', '--name', 'second', '--transport', 'xray', '--backbone', 'xray')
+    for name in ['phone', 'other']:
+        before = registry('read')['state']['clients'][name]
+        change = ['--name', name, '--backbone', 'xray']
+        assert registry('route', *change)['changed']
+        assert not registry('route', *change)['changed']
+        after = registry('read')['state']['clients'][name]
+        assert after == dict(before, backbone='xray')
+        state = registry('route', '--name', name, '--backbone', 'awg')['state']
+    routes = registry('routes')
+    assert routes == {'awg': ['10.70.0.3'], 'xray': ['10.70.0.2']}
     variables = yaml.safe_load((ROOT / 'group_vars/all.yml').read_text())
     variables.update(awg_jump_public_ip='192.0.2.10', awg_gateway_public_ip='198.51.100.10',
                      awg_external_interface='eth0', xray_server_name='test.example',
@@ -58,18 +73,25 @@ def check(directory):
     assert profile.with_suffix('.png').read_bytes().startswith(b'\x89PNG')
     for node in ['jump', 'gateway']:
         for clients in [['awg'], ['xray'], ['awg', 'xray']]:
-            for backbone in ['awg', 'xray']:
+            for channels in [['awg'], ['xray'], ['awg', 'xray']]:
+                backbone = channels[0]
+                variables.update(backbone_transports=channels, firewall_routes=routes)
                 variables.update(group_names=[node], client_transports=clients, backbone_transport=backbone)
                 firewall = render('firewall', 'nftables.conf.j2', variables)
                 assert ('udp dport 51820 accept' in firewall) == (node == 'jump' and 'awg' in clients)
                 assert ('tcp dport 443 accept' in firewall) == (node == 'jump' and 'xray' in clients)
-                assert ('tcp dport 8443 accept' in firewall) == (backbone == 'xray')
-                assert ('udp dport 51821 accept' in firewall) == (backbone == 'awg')
+                assert ('tcp dport 8443 accept' in firewall) == ('xray' in channels)
+                assert ('udp dport 51821 accept' in firewall) == ('awg' in channels)
                 rules = firewall.replace('skuid "awg-xray"', 'skuid 0')
                 subprocess.run(['unshare', '-Urnm', 'nft', '-f', '-'], input=rules, text=True, check=True)
-                if backbone == 'awg' and (node == 'gateway' or 'xray' not in clients):
+                if 'xray' not in channels and (node == 'gateway' or 'xray' not in clients):
                     continue
                 config = render('xray', 'config.json.j2', variables)
+                if node == 'jump' and len(channels) == 2 and 'xray' in clients:
+                    rules = json.loads(config)['routing']['rules']
+                    destinations = {user: rule['outboundTag'] for rule in rules for user in rule.get('user', [])}
+                    assert destinations == {'phone': 'via-awg', 'second': 'via-xray'}
+                    assert rules[-1]['outboundTag'] == 'deny'
                 if node == 'gateway':
                     assert 'inbounds' not in json.loads(config)
                     assert state['xray']['reverse']['private'] not in config
@@ -78,6 +100,8 @@ def check(directory):
                 subprocess.run([XRAY, 'run', '-test', '-config', path], check=True, stdout=subprocess.DEVNULL)
     variables.update(group_names=['jump'], xray_registry=registry('revoke', '--name', 'phone')['state'])
     assert parsed.username not in render('xray', 'config.json.j2', variables)
+    registry('revoke', '--name', 'legacy')
+    assert registry('routes')['xray'] == []
     print('PASS: registry upgrade, repeat export, revocation, firewall and Xray matrix')
 
 

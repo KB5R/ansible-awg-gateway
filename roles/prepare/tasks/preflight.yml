@@ -61,6 +61,10 @@
       - client_transports | difference(['awg', 'xray']) | length == 0
       - client_transports | unique | length == client_transports | length
       - backbone_transport in ['awg', 'xray']
+      - gateway_backbones is sequence and gateway_backbones is not string and gateway_backbones is not mapping
+      - gateway_backbones | length > 0
+      - gateway_backbones | difference(['awg', 'xray']) | length == 0
+      - gateway_backbones | unique | length == gateway_backbones | length
 
 - name: Проверить параметры Xray до применения firewall
   ansible.builtin.assert:
@@ -82,4 +86,4 @@
     fail_msg: Проверьте TLS-узел, порты и номера таблиц в group_vars/all.yml.
   vars:
     xray_ports: "{{ [awg_ssh_port, xray_client_port, xray_reverse_port, xray_tproxy_port] | map('int') | list }}"
-  when: "'xray' in client_transports or backbone_transport == 'xray'"
+  when: "'xray' in client_transports or 'xray' in gateway_backbones"

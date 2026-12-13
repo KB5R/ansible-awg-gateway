@@ -62,7 +62,7 @@ def reality_identity():
     }
 
 
-def allocate(state, name, transport=None):
+def allocate(state, name, transport=None, backbone=None):
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}', name):
         raise ValueError('Client name must use 1-48 letters, digits, hyphens or underscores')
     if name in state['clients']:
@@ -70,29 +70,33 @@ def allocate(state, name, transport=None):
             raise ValueError('Client revocation is pending; finish client_remove first')
         if transport and state['clients'][name].get('transport', 'awg') != transport:
             raise ValueError('This name already belongs to another transport')
+        if backbone and state['clients'][name].get('backbone') != backbone:
+            raise ValueError('Use route to change the backbone of an existing profile')
         return False
     if transport == 'xray':
         if 'xray' not in state:
             raise ValueError('Install Xray before adding clients')
-        state['clients'][name] = {'transport': 'xray', 'id': str(uuid.uuid4())}
+        state['clients'][name] = {'transport': 'xray', 'id': str(uuid.uuid4()), 'backbone': backbone or 'awg'}
         return True
     network = ipaddress.ip_network(state['client_subnet'])
     occupied = {c['address'] for c in state['clients'].values() if 'address' in c}
     occupied.update(state['reserved'])
     for address in network.hosts():
         if str(address) not in occupied:
-            state['clients'][name] = dict(keypair(), address=str(address))
+            state['clients'][name] = dict(keypair(), address=str(address), backbone=backbone or 'awg')
             return True
     raise ValueError('Client address pool exhausted')
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('operation', choices=['init', 'read', 'add', 'revoke', 'remove', 'export'])
+    parser.add_argument('operation', choices=['init', 'read', 'add', 'revoke', 'remove', 'route', 'routes', 'export'])
     parser.add_argument('--state')
     parser.add_argument('--name')
     parser.add_argument('--conf')
     parser.add_argument('--transport', choices=['awg', 'xray'])
+    parser.add_argument('--backbone', choices=['awg', 'xray'])
+    parser.add_argument('--legacy-backbone', choices=['awg', 'xray'], default='awg')
     parser.add_argument('--enable-xray', action='store_true')
     args = parser.parse_args()
     if args.operation == 'export':
@@ -114,6 +118,16 @@ def main():
         print(json.dumps({'changed': changed}))
         return
     path = Path(args.state)
+    if args.operation == 'routes':
+        routes = {'awg': [], 'xray': []}
+        if path.exists():
+            for client in json.loads(path.read_text())['clients'].values():
+                if client.get('revoked') or client.get('transport', 'awg') != 'awg':
+                    continue
+                address = str(ipaddress.IPv4Address(client['address']))
+                routes[client.get('backbone', args.legacy_backbone)].append(address)
+        print(json.dumps(routes))
+        return
     changed = False
     if args.operation == 'init':
         import sys
@@ -144,8 +158,20 @@ def main():
             'reverse_id': str(uuid.uuid4()),
         }
         changed = True
+    if args.operation in ('init', 'add', 'route', 'revoke'):
+        for client in state['clients'].values():
+            if 'backbone' not in client:
+                client['backbone'] = args.legacy_backbone
+                changed = True
     if args.operation == 'add':
-        changed = allocate(state, args.name, args.transport)
+        changed = allocate(state, args.name, args.transport, args.backbone) or changed
+    elif args.operation == 'route':
+        client = state['clients'].get(args.name)
+        if not client or client.get('revoked') or not args.backbone:
+            raise ValueError('Route requires an active profile and a backbone')
+        if client['backbone'] != args.backbone:
+            client['backbone'] = args.backbone
+            changed = True
     elif args.operation == 'revoke':
         client = state['clients'].get(args.name)
         if client is not None and not client.get('revoked', False):

@@ -2,7 +2,7 @@
 - name: Проверить операцию и имя клиента
   ansible.builtin.assert:
     that:
-      - users_operation in ['reconcile', 'add', 'remove', 'list', 'export']
+      - users_operation in ['reconcile', 'add', 'route', 'remove', 'list', 'export']
       - users_operation in ['reconcile', 'list'] or (client_name | default('') is match('^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}\Z'))
 
 - name: Проверить выбранный вход
@@ -10,9 +10,17 @@
     that: client_transport | default(client_transports | first) in client_transports
   when: users_operation == 'add'
 
+- name: Проверить доступность межсерверного канала
+  ansible.builtin.assert:
+    that:
+      - client_backbone | default(gateway_backbones | first) in gateway_backbones
+      - users_operation != 'route' or client_backbone is defined
+    fail_msg: Канал должен быть включён в backbone_transports. Для смены используйте ./gateway route.
+  when: users_operation in ['add', 'route']
+
 - name: Проверить подключение к серверу клиентов
   ansible.builtin.ping:
-  when: users_operation in ['add', 'remove']
+  when: users_operation in ['add', 'route', 'remove']
 
 - name: Заблокировать реестр
   ansible.builtin.command:
@@ -27,10 +35,13 @@
       ansible.builtin.command:
         argv: >-
           {{ [ansible_playbook_python, playbook_dir ~ '/../scripts/state.py',
-              {'add': 'add', 'remove': 'revoke'}.get(users_operation, 'read'),
-              '--state', awg_state_dir ~ '/state.json', '--name', client_name | default('')]
+              {'add': 'add', 'route': 'route', 'remove': 'revoke'}.get(users_operation, 'read'),
+              '--state', awg_state_dir ~ '/state.json', '--name', client_name | default(''),
+              '--legacy-backbone', backbone_transport]
              + (['--transport', client_transport | default(client_transports | first)]
-                if users_operation == 'add' else []) }}
+                if users_operation == 'add' else [])
+             + (['--backbone', client_backbone | default(gateway_backbones | first)]
+                if users_operation in ['add', 'route'] else []) }}
       delegate_to: localhost
       become: false
       register: users_state_result
@@ -48,8 +59,17 @@
           - client_name in users_registry.clients
           - not users_registry.clients[client_name].get('revoked', false)
           - users_registry.clients[client_name].get('transport', 'awg') in client_transports
+          - users_registry.clients[client_name].get('backbone', backbone_transport) in gateway_backbones
       when: users_operation in ['add', 'export']
       no_log: true
+
+    - name: Обновить распределение адресов AWG между каналами
+      ansible.builtin.include_role:
+        name: firewall
+        tasks_from: rules
+      when:
+        - users_operation in ['add', 'route', 'remove', 'reconcile']
+        - "'awg' in client_transports and gateway_backbones | length == 2"
 
     - name: Применить список клиентов
       ansible.builtin.include_role:
@@ -57,7 +77,7 @@
         tasks_from: clients
       vars:
         awg_registry: "{{ users_registry }}"
-      when: users_operation in ['add', 'remove', 'reconcile'] and 'awg' in client_transports
+      when: users_operation in ['add', 'route', 'remove', 'reconcile'] and 'awg' in client_transports
 
     - name: Синхронизировать доступ Xray
       ansible.builtin.include_role:
@@ -65,7 +85,7 @@
         tasks_from: configure
       vars:
         xray_registry: "{{ users_registry }}"
-      when: users_operation in ['add', 'remove', 'reconcile'] and 'xray' in client_transports
+      when: users_operation in ['add', 'route', 'remove', 'reconcile'] and 'xray' in client_transports
 
     - name: Завершить отзыв клиента
       ansible.builtin.command:
@@ -104,7 +124,9 @@
       ansible.builtin.debug:
         msg: |-
           {% for name, client in users_registry.clients | dictsort %}
-          {{ name }}: {{ client.address | default('Xray') }}{{ ' (отозван)' if client.get('revoked', false) else '' }}
+          {% set via = client.get('backbone', backbone_transport) %}
+          {% set status = ' (отозван)' if client.get('revoked', false) else '' %}
+          {{ name }}: {{ client.get('transport', 'awg') }} → {{ via }} {{ client.address | default('') }}{{ status }}
           {% endfor %}
       when: users_operation == 'list'
   always:

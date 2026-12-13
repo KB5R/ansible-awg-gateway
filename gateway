@@ -29,27 +29,33 @@ parser = argparse.ArgumentParser(description='Управление двухуз�
 commands = parser.add_subparsers(dest='operation', required=True)
 commands.add_parser('setup', help='Установить зависимости на управляющей машине')
 operations = {
-    'install': 'Применить настройки обоих серверов и общего канала',
+    'install': 'Применить настройки обоих серверов и каналов',
     'validate': 'Проверить службы и связь между серверами',
     'list': 'Показать зарегистрированные устройства',
     'add': 'Выпустить профиль подключения устройства к jump',
+    'route': 'Сменить межсерверный канал профиля с сохранением ключей',
     'export': 'Повторно создать файлы существующего профиля',
     'remove': 'Отозвать доступ и удалить файлы профиля',
 }
 for command, description in operations.items():
     sub = commands.add_parser(command, help=description, description=description)
-    if command in ('add', 'export', 'remove'):
+    if command in ('add', 'export', 'remove', 'route'):
         sub.add_argument('name', help='Имя профиля устройства')
     if command == 'add':
-        sub.add_argument(
-            '--client-transport', '--transport', dest='transport', choices=('awg', 'xray'),
-            help='Вход устройства на jump. По умолчанию первый из client_transports. '
-                 'Общий канал gateway → jump задаётся параметром backbone_transport.',
-        )
+        inputs = sub.add_mutually_exclusive_group()
+        inputs.add_argument('--client-transport', choices=('awg', 'xray'),
+                            help='Вход устройства на jump. По умолчанию первый из client_transports.')
+        inputs.add_argument('--transport', choices=('awg', 'xray'),
+                            help='Одинаковый транспорт на обоих участках.')
+    if command in ('add', 'route'):
+        sub.add_argument('--backbone', choices=('awg', 'xray'), required=command == 'route',
+                         help='Канал от gateway к jump для этого профиля.')
     sub.add_argument('--inventory', default='inventory.ini', help='Файл узлов (по умолчанию inventory.ini)')
     sub.add_argument('--check-syntax', action='store_true', help='Проверить синтаксис локально')
 
 args = parser.parse_args()
+if args.operation == 'add' and args.transport and args.backbone:
+    parser.error('Для разных участков укажите --client-transport и --backbone')
 os.chdir(ROOT)
 if args.operation == 'setup':
     try:
@@ -83,6 +89,10 @@ if play == 'clients':
     if hasattr(args, 'name'):
         extra['client_name'] = args.name
     if getattr(args, 'transport', None):
-        extra['client_transport'] = args.transport
+        extra.update(client_transport=args.transport, client_backbone=args.transport)
+    if getattr(args, 'client_transport', None):
+        extra['client_transport'] = args.client_transport
+    if getattr(args, 'backbone', None):
+        extra['client_backbone'] = args.backbone
     argv.extend(['--tags', 'client_' + args.operation, '-e', json.dumps(extra)])
 sys.exit(PlaybookCLI.cli_executor(argv))

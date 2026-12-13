@@ -5,7 +5,8 @@ ListenPort = {{ awg_client_listen_port }}
 MTU = {{ awg_mtu }}
 {% set awg_profile = 'client' %}
 {% include 'obfuscation.j2' %}
-{% for name, client in awg_registry.clients | dictsort if client.get('transport', 'awg') == 'awg' and not client.get('revoked', false) %}
+{% set channels = backbone_transports | default([backbone_transport]) %}
+{% for name, client in awg_registry.clients | dictsort if client.get('transport', 'awg') == 'awg' and not client.get('revoked', false) and client.get('backbone', backbone_transport) in channels %}
 
 # {{ name }}
 [Peer]

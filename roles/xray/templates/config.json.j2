@@ -1,5 +1,6 @@
+{% set channels = backbone_transports | default([backbone_transport]) %}
 {% set jump = 'jump' in group_names %}
-{% set reverse = backbone_transport == 'xray' %}
+{% set reverse = 'xray' in channels %}
 {% set keys = xray_registry.xray %}
 {% macro server(profile, port, accounts, tag) -%}
 {
@@ -23,15 +24,18 @@
   "inbounds": [
 {% if 'xray' in client_transports %}
 {% set accounts = [] %}
+{% set routes = {'awg': [], 'xray': []} %}
 {% for name, client in xray_registry.clients | dictsort %}
-{% if client.get('transport') == 'xray' and not client.get('revoked', false) %}
-{% set _ = accounts.append({'id': client.id, 'flow': 'xtls-rprx-vision'}) %}
+{% set channel = client.get('backbone', backbone_transport) %}
+{% if client.get('transport') == 'xray' and not client.get('revoked', false) and channel in channels %}
+{% set _ = routes[channel].append(name) %}
+{% set _ = accounts.append({'id': client.id, 'email': name, 'flow': 'xtls-rprx-vision'}) %}
 {% endif %}
 {% endfor %}
     {{ server(keys.client, xray_client_port, accounts, 'devices') }}{{ ',' if reverse else '' }}
 {% endif %}
 {% if reverse %}
-    {{ server(keys.reverse, xray_reverse_port, [{'id': keys.reverse_id, 'reverse': {'tag': 'via-gateway'}}], 'backbone') }}
+    {{ server(keys.reverse, xray_reverse_port, [{'id': keys.reverse_id, 'reverse': {'tag': 'via-xray'}}], 'backbone') }}
 {% if 'awg' in client_transports %}
     ,{
       "tag": "transparent", "listen": "0.0.0.0", "port": {{ xray_tproxy_port | int }},
@@ -44,20 +48,31 @@
   ],
   "outbounds": [
     {"tag": "deny", "protocol": "blackhole"}
-{% if not reverse %}
+{% if 'awg' in channels and 'xray' in client_transports %}
     ,{
-      "tag": "via-gateway", "protocol": "freedom",
+      "tag": "via-awg", "protocol": "freedom",
       "sendThrough": "{{ awg_jump_address.split('/')[0] }}",
       "settings": {"domainStrategy": "ForceIPv4"},
-      "streamSettings": {"sockopt": {"mark": {{ xray_route_table | int }}}}
+      "streamSettings": {"sockopt": {"mark": {{ awg_route_table | int }}}}
     }
 {% endif %}
   ],
-{% if not reverse %}
+{% if 'awg' in channels and 'xray' in client_transports %}
   "dns": {"servers": {{ awg_dns | tojson }}, "queryStrategy": "UseIPv4", "tag": "dns"},
 {% endif %}
   "routing": {"rules": [
-    {"type": "field", "inboundTag": ["devices", "transparent", "dns"], "outboundTag": "via-gateway"}
+{% if 'xray' in client_transports %}
+{% for channel in channels if routes[channel] %}
+    {"type": "field", "inboundTag": ["devices"], "user": {{ routes[channel] | tojson }}, "outboundTag": "via-{{ channel }}"},
+{% endfor %}
+{% if 'awg' in channels %}
+    {"type": "field", "inboundTag": ["dns"], "outboundTag": "via-awg"},
+{% endif %}
+{% endif %}
+{% if reverse and 'awg' in client_transports %}
+    {"type": "field", "inboundTag": ["transparent"], "outboundTag": "via-xray"},
+{% endif %}
+    {"type": "field", "network": "tcp,udp", "outboundTag": "deny"}
   ]}
 {% else %}
   "outbounds": [

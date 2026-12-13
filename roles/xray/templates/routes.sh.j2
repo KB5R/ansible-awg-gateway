@@ -7,20 +7,28 @@ if [ -f "$cleanup" ]; then
     sh "$cleanup"
     rm -f "$cleanup"
 fi
-{% if backbone_transport == 'awg' or 'awg' in client_transports %}
-{% set table = awg_route_table if backbone_transport == 'awg' else xray_route_table %}
+{% set channels = backbone_transports | default([backbone_transport]) %}
+{% set capture = 'xray' in channels and 'awg' in client_transports %}
+{% set outbound = 'awg' in channels and 'xray' in client_transports %}
+{% if capture or outbound %}
 if [ "$1" = up ]; then
     umask 077
     cat > "$cleanup" <<'END'
-ip rule del priority {{ xray_rule_priority | int }} fwmark {{ xray_route_table | int }} table {{ table | int }} 2>/dev/null || true
-{% if backbone_transport == 'xray' %}
-ip route del local default dev lo table {{ table | int }} 2>/dev/null || true
+{% if outbound %}
+ip rule del priority {{ xray_rule_priority | int }} fwmark {{ awg_route_table | int }} table {{ awg_route_table | int }} 2>/dev/null || true
+{% endif %}
+{% if capture %}
+ip rule del priority {{ xray_rule_priority | int }} fwmark {{ xray_route_table | int }} table {{ xray_route_table | int }} 2>/dev/null || true
+ip route del local default dev lo table {{ xray_route_table | int }} 2>/dev/null || true
 {% endif %}
 END
-{% if backbone_transport == 'xray' %}
-    ip route replace local default dev lo table {{ table | int }}
+{% if outbound %}
+    ip rule add priority {{ xray_rule_priority | int }} fwmark {{ awg_route_table | int }} table {{ awg_route_table | int }}
 {% endif %}
-    ip rule add priority {{ xray_rule_priority | int }} fwmark {{ xray_route_table | int }} table {{ table | int }}
+{% if capture %}
+    ip route replace local default dev lo table {{ xray_route_table | int }}
+    ip rule add priority {{ xray_rule_priority | int }} fwmark {{ xray_route_table | int }} table {{ xray_route_table | int }}
+{% endif %}
 fi
 {% endif %}
 {% endif %}

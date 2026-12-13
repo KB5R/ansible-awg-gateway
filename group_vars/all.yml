@@ -44,7 +44,9 @@ ansible_ssh_common_args: "-o PasswordAuthentication=no -o KbdInteractiveAuthenti
 
 # Входы и межсерверный транспорт выбираются независимо.
 client_transports: [awg]
+# Прежний общий канал определяет маршрут старых записей без поля backbone.
 backbone_transport: awg
+gateway_backbones: "{{ backbone_transports | default([backbone_transport]) }}"
 xray_client_port: 443
 xray_reverse_port: 8443
 xray_tproxy_port: 12345

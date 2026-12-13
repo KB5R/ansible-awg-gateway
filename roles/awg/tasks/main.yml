@@ -1,7 +1,7 @@
 ---
 - name: Установить AWG
   ansible.builtin.import_tasks: install.yml
-  when: backbone_transport == 'awg' or ('jump' in group_names and 'awg' in client_transports)
+  when: "'awg' in gateway_backbones or ('jump' in group_names and 'awg' in client_transports)"
 
 - name: Создать каталог состояния
   ansible.builtin.file:
@@ -45,8 +45,8 @@
       ansible.builtin.command:
         argv: >-
           {{ [ansible_playbook_python, playbook_dir ~ '/../scripts/state.py', 'init',
-              '--state', awg_state_dir ~ '/state.json']
-             + (['--enable-xray'] if 'xray' in client_transports or backbone_transport == 'xray' else []) }}
+              '--state', awg_state_dir ~ '/state.json', '--legacy-backbone', backbone_transport]
+             + (['--enable-xray'] if 'xray' in client_transports or 'xray' in gateway_backbones else []) }}
         stdin: "{{ awg_address_plan | to_json }}"
       vars:
         awg_address_plan:
@@ -74,16 +74,16 @@
         enabled: false
       loop:
         - name: "awg-quick@{{ awg_backbone_interface }}.service"
-          active: "{{ backbone_transport == 'awg' }}"
+          active: "{{ 'awg' in gateway_backbones }}"
         - name: "awg-quick@{{ awg_client_interface }}.service"
           active: "{{ 'jump' in group_names and 'awg' in client_transports }}"
         - name: awg-xray.service
-          active: "{{ backbone_transport == 'xray' or ('jump' in group_names and 'xray' in client_transports) }}"
+          active: "{{ 'xray' in gateway_backbones or ('jump' in group_names and 'xray' in client_transports) }}"
       when: not item.active and item.name in ansible_facts.services
 
     - name: Настроить интерфейсы AWG
       ansible.builtin.include_tasks: configure.yml
-      when: backbone_transport == 'awg' or ('jump' in group_names and 'awg' in client_transports)
+      when: "'awg' in gateway_backbones or ('jump' in group_names and 'awg' in client_transports)"
 
     - name: Настроить Xray
       ansible.builtin.include_role:
@@ -92,7 +92,7 @@
           tags: [install, awg]
       vars:
         xray_registry: "{{ awg_registry }}"
-      when: backbone_transport == 'xray' or ('jump' in group_names and 'xray' in client_transports)
+      when: "'xray' in gateway_backbones or ('jump' in group_names and 'xray' in client_transports)"
   always:
     - name: Разблокировать реестр
       ansible.builtin.file:

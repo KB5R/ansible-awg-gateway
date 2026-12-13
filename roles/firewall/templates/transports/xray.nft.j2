@@ -3,7 +3,7 @@
 {% if 'xray' in client_transports %}
     iifname "{{ awg_external_interface }}" ip protocol tcp tcp dport {{ xray_client_port | int }} accept
 {% endif %}
-{% if backbone_transport == 'xray' %}
+{% if 'xray' in channels %}
     iifname "{{ awg_external_interface }}" ip saddr {{ awg_gateway_public_ip }} tcp dport {{ xray_reverse_port | int }} accept
 {% if 'awg' in client_transports %}
     iifname "{{ awg_client_interface }}" meta mark {{ xray_route_table | int }} accept
@@ -17,7 +17,7 @@
 {% if 'awg' in client_transports %}
     oifname "{{ awg_client_interface }}" ip daddr {{ awg_client_subnet }} accept
 {% endif %}
-{% if backbone_transport == 'awg' %}
+{% if 'awg' in channels %}
     oifname "{{ awg_backbone_interface }}" ip saddr {{ awg_jump_address.split('/')[0] }} accept
 {% endif %}
     oifname "{{ awg_external_interface }}" ip daddr {{ xray_target_ip }} tcp dport 443 meta mark 0 accept
@@ -30,10 +30,24 @@
 {% endif %}
     counter drop
   }
-{% if 'jump' in group_names and backbone_transport == 'xray' and 'awg' in client_transports %}
+{% if 'jump' in group_names and 'xray' in channels and 'awg' in client_transports %}
+{% set dual = 'awg' in channels %}
+{% if dual %}
+{% for channel in ['awg', 'xray'] %}
+  set via_{{ channel }} {
+    type ipv4_addr
+{% if firewall_routes[channel] %}
+    elements = { {{ firewall_routes[channel] | join(', ') }} }
+{% endif %}
+  }
+{% endfor %}
+{% endif %}
   chain capture_awg {
     type filter hook prerouting priority mangle; policy accept;
-    iifname "{{ awg_client_interface }}" ip saddr {{ awg_client_subnet }} meta l4proto { tcp, udp } tproxy ip to :{{ xray_tproxy_port | int }} meta mark set {{ xray_route_table | int }} accept
+{% if dual %}
+    iifname "{{ awg_client_interface }}" ip saddr @via_awg accept
+{% endif %}
+    iifname "{{ awg_client_interface }}" ip saddr {{ '@via_xray' if dual else awg_client_subnet }} meta l4proto { tcp, udp } tproxy ip to :{{ xray_tproxy_port | int }} meta mark set {{ xray_route_table | int }} accept
     iifname "{{ awg_client_interface }}" drop
   }
 {% endif %}

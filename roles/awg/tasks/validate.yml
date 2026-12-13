@@ -4,7 +4,7 @@
     name: awg-xray.service
   register: awg_xray_service
   failed_when: awg_xray_service.status.ActiveState != 'active' or awg_xray_service.status.UnitFileState != 'enabled'
-  when: backbone_transport == 'xray' or ('jump' in group_names and 'xray' in client_transports)
+  when: "'xray' in gateway_backbones or ('jump' in group_names and 'xray' in client_transports)"
   tags: [always]
 
 - name: Проверить соединение от gateway к jump
@@ -15,7 +15,7 @@
   retries: 5
   delay: 2
   changed_when: false
-  when: "'gateway' in group_names and backbone_transport == 'xray'"
+  when: "'gateway' in group_names and 'xray' in gateway_backbones"
   tags: [always]
 
 - name: Проверить клиентский интерфейс AWG
@@ -30,7 +30,7 @@
   tags: [never, reboot]
 
 - name: Проверить службу backbone
-  when: backbone_transport == 'awg'
+  when: "'awg' in gateway_backbones"
   ansible.builtin.systemd_service:
     name: "awg-quick@{{ awg_backbone_interface }}"
   register: awg_validation_backbone
@@ -52,7 +52,7 @@
   tags: [always]
 
 - name: Проверить связь backbone
-  when: backbone_transport == 'awg'
+  when: "'awg' in gateway_backbones"
   ansible.builtin.command:
     argv:
       - ping
@@ -71,7 +71,7 @@
   tags: [always]
 
 - name: Проверить свежесть handshake
-  when: backbone_transport == 'awg'
+  when: "'awg' in gateway_backbones"
   ansible.builtin.shell: |
     set -euo pipefail
     now=$(date +%s)
@@ -86,7 +86,7 @@
     file: validate-egress.yml
     apply:
       tags: [always]
-  when: "'jump' in group_names and backbone_transport == 'awg' and 'awg' in client_transports"
+  when: "'jump' in group_names and 'awg' in gateway_backbones and 'awg' in client_transports"
   tags: [always]
 
 - name: Проверить отказ и восстановление
@@ -94,11 +94,11 @@
     file: validate-failover.yml
     apply:
       tags: [failover]
-  when: "'jump' in group_names and backbone_transport == 'awg' and 'awg' in client_transports"
+  when: "'jump' in group_names and 'awg' in gateway_backbones and 'awg' in client_transports"
   tags: [never, failover]
 
 - name: Проверить UDP-обмен
-  when: backbone_transport == 'awg'
+  when: "'awg' in gateway_backbones"
   ansible.builtin.command:
     argv:
       - timeout
@@ -117,7 +117,7 @@
   tags: [never, udp]
 
 - name: Показать заголовки UDP
-  when: backbone_transport == 'awg'
+  when: "'awg' in gateway_backbones"
   ansible.builtin.debug:
     var: awg_validation_udp.stdout_lines
   tags: [never, udp]

@@ -1,0 +1,44 @@
+---
+- name: Прочитать только адреса AWG для распределения по каналам
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/../scripts/state.py"
+      - routes
+      - --state
+      - "{{ awg_state_dir }}/state.json"
+      - --legacy-backbone
+      - "{{ backbone_transport }}"
+  delegate_to: localhost
+  become: false
+  register: firewall_addresses
+  changed_when: false
+  when: "'jump' in group_names and 'awg' in client_transports and gateway_backbones | length == 2"
+
+- name: Подготовить и проверить правила
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /var/lib/awg-firewall/candidate.conf
+    mode: "0600"
+    validate: /usr/sbin/nft -c -f %s
+  vars:
+    firewall_routes: "{{ firewall_addresses.stdout | from_json }}"
+  register: firewall_candidate
+
+- name: Проверить сохранённые правила
+  ansible.builtin.stat:
+    path: /etc/nftables.conf
+    checksum_algorithm: sha1
+  register: firewall_persistent
+
+- name: Проверить незавершённый откат
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+  loop: [awg-firewall-rollback.timer, awg-firewall-rollback.service]
+  register: firewall_pending
+  changed_when: false
+  failed_when: firewall_pending.status.ActiveState | default('inactive') in ['active', 'activating']
+
+- name: Применить firewall
+  ansible.builtin.include_tasks: apply.yml
+  when: firewall_candidate.changed or not firewall_persistent.stat.exists or firewall_persistent.stat.checksum != firewall_candidate.checksum
