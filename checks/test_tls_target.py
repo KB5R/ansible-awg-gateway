@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from pathlib import Path
 import ssl
 import tempfile
@@ -57,6 +59,16 @@ class TargetTests(unittest.TestCase):
                 tls_target.configure('tls.example.org', self.settings)
         self.connect.assert_not_called()
         self.assertFalse(self.saved.exists())
+
+    def test_jump_runs_from_stdin_without_controller_packages(self):
+        source = Path(tls_target.__file__).read_text()
+        result = subprocess.run(
+            [sys.executable, '-I', '-S', '-', 'invalid/hostname'],
+            input=source, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Укажите DNS-имя', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
 
     def test_manual_settings(self):
         self.settings.parent.mkdir()

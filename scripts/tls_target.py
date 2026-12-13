@@ -1,11 +1,10 @@
-"""Check one operator-selected TLS service and pin its IPv4 for nftables."""
+"""Check a TLS service and pin its IPv4 for nftables."""
 import ipaddress
 import json
 import re
 import socket
 import ssl
-
-from .state import atomic_write
+import sys
 
 
 def check_target(name):
@@ -31,6 +30,7 @@ def check_target(name):
 
 def configure(name, settings):
     import yaml
+    from .state import atomic_write
 
     if settings.exists():
         config = yaml.safe_load(settings.read_text()) or {}
@@ -42,3 +42,11 @@ def configure(name, settings):
     settings.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = settings.with_name('tls.json')
     return atomic_write(path, (json.dumps(target, indent=2) + '\n').encode())
+
+
+if __name__ == '__main__':
+    # Executed via stdin on Jump with only the Python standard library.
+    try:
+        print(json.dumps(check_target(sys.argv[1])))
+    except (ValueError, OSError) as error:
+        sys.exit(f'Ошибка проверки TLS на Jump: {error}. Проверьте DNS и доступность сервиса или задайте другой через ./gateway tls.')

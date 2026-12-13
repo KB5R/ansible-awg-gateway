@@ -1,0 +1,42 @@
+---
+- name: Проверить состав узлов до выбора TLS
+  ansible.builtin.assert:
+    that:
+      - groups['jump'] | length == 1
+      - groups.get('gateway', []) | length == 1
+
+- name: Проверить сертификат, TLS 1.3 и HTTP/2 с Jump
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, "-", "{{ xray_server_name }}"]
+    stdin: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../scripts/tls_target.py') }}"
+  register: prepare_tls_check
+  changed_when: false
+
+- name: Исключить адреса узлов из выбора TLS
+  ansible.builtin.assert:
+    that:
+      - (prepare_tls_check.stdout | from_json).xray_target_ip not in [awg_jump_public_ip, awg_gateway_public_ip]
+    fail_msg: TLS-сервис должен иметь отдельный адрес.
+
+- name: Подготовить каталог настроек контроллера
+  ansible.builtin.file:
+    path: "{{ awg_state_dir }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  become: false
+
+- name: Сохранить параметры для последующих команд Gateway
+  ansible.builtin.copy:
+    content: "{{ prepare_tls_check.stdout | from_json | to_nice_json }}\n"
+    dest: "{{ awg_state_dir }}/tls.json"
+    mode: "0600"
+  delegate_to: localhost
+  become: false
+
+- name: Использовать один адрес на обоих узлах до завершения установки
+  ansible.builtin.set_fact:
+    prepare_tls_ip: "{{ (prepare_tls_check.stdout | from_json).xray_target_ip }}"
+  delegate_to: "{{ item }}"
+  delegate_facts: true
+  loop: "{{ groups['gateway'] + groups['jump'] }}"

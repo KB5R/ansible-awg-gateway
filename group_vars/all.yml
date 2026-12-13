@@ -52,6 +52,6 @@ xray_reverse_port: 8443
 xray_tproxy_port: 12345
 xray_route_table: 171
 xray_rule_priority: 169
-# Перед включением Xray выполните ./gateway tls с именем TLS-сервиса или задайте оба поля вручную.
-xray_server_name: ""
-xray_target_ip: ""
+# При первой установке Jump проверяет TLS и определяет IPv4 для nftables.
+xray_server_name: "www.googletagmanager.com"
+xray_target_ip: "{{ prepare_tls_ip | default('') }}"

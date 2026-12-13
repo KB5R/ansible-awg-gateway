@@ -1,4 +1,18 @@
 ---
+- name: Подготовить параметры REALITY
+  hosts: jump
+  gather_facts: false
+  any_errors_fatal: true
+  tags: [always]
+  tasks:
+    - name: Определить адрес TLS при первой установке Xray
+      ansible.builtin.import_role:
+        name: prepare
+        tasks_from: resolve_tls
+      when:
+        - "'xray' in client_transports or 'xray' in gateway_backbones"
+        - not xray_target_ip
+
 - name: Настроить инфраструктуру Gateway
   hosts: jump:gateway
   become: true
