@@ -28,6 +28,8 @@ def setup():
 parser = argparse.ArgumentParser(description='Управление двухузловым Gateway и профилями устройств.')
 commands = parser.add_subparsers(dest='operation', required=True)
 commands.add_parser('setup', help='Установить зависимости на управляющей машине')
+tls = commands.add_parser('tls', help='Проверить TLS-сервис и сохранить его параметры локально')
+tls.add_argument('hostname', help='DNS-имя TLS-сервиса без https:// и порта')
 operations = {
     'install': 'Применить настройки обоих серверов и каналов',
     'validate': 'Проверить службы и связь между серверами',
@@ -70,6 +72,18 @@ if Path(sys.prefix) != ROOT / '.venv':
     os.execv(python, [str(python), str(ROOT / 'gateway'), *sys.argv[1:]])
 
 try:
+    settings = ROOT / 'local/transports.yml'
+    if args.operation == 'tls':
+        import yaml
+        from scripts.tls_target import configure
+        try:
+            changed = configure(args.hostname, settings)
+        except yaml.YAMLError:
+            sys.exit('Ошибка YAML в local/transports.yml.')
+        except (ValueError, OSError) as error:
+            sys.exit(f'Ошибка настройки TLS: {error}')
+        print('Обновлён local/tls.json. Изменения на серверах не применялись.' if changed else 'Параметры TLS не изменились.')
+        sys.exit(0)
     from ansible.cli.playbook import PlaybookCLI
 except ModuleNotFoundError as error:
     sys.exit(f'Отсутствует модуль {error.name}. Выполните ./gateway setup')
@@ -77,9 +91,9 @@ except ModuleNotFoundError as error:
 os.environ['PATH'] = str(python.parent) + os.pathsep + os.environ['PATH']
 play = {'install': 'site', 'validate': 'validate'}.get(args.operation, 'clients')
 argv = ['ansible-playbook', '-i', args.inventory, f'playbooks/{play}.yml']
-settings = ROOT / 'local/transports.yml'
-if settings.is_file():
-    argv.extend(['-e', '@' + str(settings)])
+for source in (settings.with_name('tls.json'), settings):
+    if source.is_file():
+        argv.extend(['-e', '@' + str(source)])
 if args.check_syntax:
     argv.append('--syntax-check')
 if play == 'site':

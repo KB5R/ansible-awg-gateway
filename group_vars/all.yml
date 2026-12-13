@@ -52,6 +52,6 @@ xray_reverse_port: 8443
 xray_tproxy_port: 12345
 xray_route_table: 171
 xray_rule_priority: 169
-# Укажите свой TLS-узел с TLS 1.3 и HTTP/2 перед включением Xray.
+# Перед включением Xray выполните ./gateway tls с именем TLS-сервиса или задайте оба поля вручную.
 xray_server_name: ""
 xray_target_ip: ""
