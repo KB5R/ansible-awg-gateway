@@ -70,6 +70,45 @@ class TargetTests(unittest.TestCase):
         self.assertIn('Укажите DNS-имя', result.stderr)
         self.assertNotIn('Traceback', result.stderr)
 
+    def test_scoped_updates_and_reset(self):
+        for scope in ['client', 'backbone']:
+            name = scope + '.example.org'
+            self.assertTrue(tls_target.configure(name, self.settings, scope))
+            self.assertFalse(tls_target.configure(name, self.settings, scope))
+        saved = json.loads(self.saved.read_text())['xray_tls_overrides']
+        self.assertEqual(saved['client']['xray_server_name'], 'client.example.org')
+        self.assertEqual(saved['backbone']['xray_server_name'], 'backbone.example.org')
+        tls_target.configure('both.example.org', self.settings)
+        self.assertNotIn('xray_tls_overrides', json.loads(self.saved.read_text()))
+
+    def test_jump_checks_only_active_targets(self):
+        shared = dict(xray_server_name='default.example.org', xray_target_ip='')
+        client = dict(xray_server_name='client.example.org', xray_target_ip='8.8.8.8')
+        request = dict(active=['client'], shared=shared, overrides={'client': client}, excluded=[])
+        self.assertEqual(tls_target.check_active(request), {})
+        self.dns.assert_not_called()
+        self.connect.assert_called_once_with(('8.8.8.8', 443), timeout=8)
+        request['active'].append('backbone')
+        saved = tls_target.check_active(request)
+        self.assertEqual(saved['xray_tls_overrides']['client'], client)
+        self.assertEqual(saved['xray_target_ip'], '1.1.1.1')
+        request['excluded'] = ['8.8.8.8']
+        self.connect.reset_mock()
+        with self.assertRaises(ValueError):
+            tls_target.check_active(request)
+        self.connect.assert_not_called()
+
+    def test_jump_rechecks_pinned_target_once(self):
+        shared = dict(xray_server_name='shared.example.org', xray_target_ip='1.1.1.1')
+        request = dict(active=['client', 'backbone'], shared=shared, overrides={}, excluded=[])
+        self.assertEqual(tls_target.check_active(request), {})
+        self.dns.assert_not_called()
+        self.connect.assert_called_once()
+        shared['xray_target_ip'] = '127.0.0.1'
+        with self.assertRaises(ValueError):
+            tls_target.check_active(request)
+        self.connect.assert_called_once()
+
     def test_manual_settings(self):
         self.settings.parent.mkdir()
         self.settings.write_text('xray_target_ip: 192.0.2.1\n')

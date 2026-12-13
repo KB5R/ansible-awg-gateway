@@ -1,8 +1,10 @@
 {% set channels = backbone_transports | default([backbone_transport]) %}
 {% set jump = 'jump' in group_names %}
 {% set reverse = 'xray' in channels %}
+{% set targets = xray_tls_overrides | default({}) %}
 {% set keys = xray_registry.xray %}
 {% macro server(profile, port, accounts, tag) -%}
+{% set target = targets.get('client' if tag == 'devices' else 'backbone', {}) %}
 {
   "tag": "{{ tag }}", "listen": "0.0.0.0", "port": {{ port | int }},
   "protocol": "vless",
@@ -10,8 +12,8 @@
   "streamSettings": {
     "network": "tcp", "security": "reality",
     "realitySettings": {
-      "target": "{{ xray_target_ip }}:443",
-      "serverNames": [{{ xray_server_name | tojson }}],
+      "target": "{{ target.get('xray_target_ip', xray_target_ip) }}:443",
+      "serverNames": [{{ target.get('xray_server_name', xray_server_name) | tojson }}],
       "privateKey": {{ profile.private | tojson }},
       "shortIds": [{{ profile.short_id | tojson }}]
     }
@@ -97,7 +99,7 @@
       "streamSettings": {
         "network": "tcp", "security": "reality",
         "realitySettings": {
-          "serverName": {{ xray_server_name | tojson }}, "fingerprint": "firefox",
+          "serverName": {{ targets.get('backbone', {}).get('xray_server_name', xray_server_name) | tojson }}, "fingerprint": "firefox",
           "password": {{ keys.reverse.public | tojson }}, "shortId": {{ keys.reverse.short_id | tojson }}
         }
       }

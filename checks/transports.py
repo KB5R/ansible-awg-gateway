@@ -65,6 +65,13 @@ def check(directory):
     query = parse_qs(parsed.query)
     assert query['pbk'] == [state['xray']['client']['public']]
     assert query['sid'] == [state['xray']['client']['short_id']]
+    assert query['sni'] == ['test.example']
+    variables['xray_tls_overrides'] = {
+        'client': dict(xray_server_name='client.example', xray_target_ip='192.0.2.21'),
+        'backbone': dict(xray_server_name='reverse.example', xray_target_ip='192.0.2.22'),
+    }
+    url = render('users', 'vless.url.j2', variables)
+    assert parse_qs(urlsplit(url).query)['sni'] == ['client.example']
     profile = directory / 'phone.url'
     profile.write_text(url)
     for expected in [True, False]:
@@ -82,11 +89,25 @@ def check(directory):
                 assert ('tcp dport 443 accept' in firewall) == (node == 'jump' and 'xray' in clients)
                 assert ('tcp dport 8443 accept' in firewall) == ('xray' in channels)
                 assert ('udp dport 51821 accept' in firewall) == ('awg' in channels)
+                assert ('ip daddr 192.0.2.21 tcp dport 443' in firewall) == (node == 'jump' and 'xray' in clients)
+                assert ('ip daddr 192.0.2.22 tcp dport 443' in firewall) == (node == 'jump' and 'xray' in channels)
+                assert 'ip daddr 192.0.2.1 tcp dport 443' not in firewall
                 rules = firewall.replace('skuid "awg-xray"', 'skuid 0')
                 subprocess.run(['unshare', '-Urnm', 'nft', '-f', '-'], input=rules, text=True, check=True)
                 if 'xray' not in channels and (node == 'gateway' or 'xray' not in clients):
                     continue
                 config = render('xray', 'config.json.j2', variables)
+                if node == 'jump':
+                    for entry in json.loads(config)['inbounds']:
+                        if entry['tag'] not in ('devices', 'backbone'):
+                            continue
+                        reality = entry['streamSettings']['realitySettings']
+                        device = entry['tag'] == 'devices'
+                        assert reality['target'] == ('192.0.2.21:443' if device else '192.0.2.22:443')
+                        assert reality['serverNames'] == ['client.example' if device else 'reverse.example']
+                else:
+                    register = next(o for o in json.loads(config)['outbounds'] if o['tag'] == 'register')
+                    assert register['streamSettings']['realitySettings']['serverName'] == 'reverse.example'
                 if node == 'jump' and len(channels) == 2 and 'xray' in clients:
                     rules = json.loads(config)['routing']['rules']
                     destinations = {user: rule['outboundTag'] for rule in rules for user in rule.get('user', [])}

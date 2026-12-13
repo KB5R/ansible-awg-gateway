@@ -10,13 +10,25 @@
 [VLESS inbound](https://xtls.github.io/en/config/inbounds/vless.html) и
 [VLESS outbound](https://xtls.github.io/en/config/outbounds/vless.html).
 
-Локальный тест использует временный реестр, проверяет повторный выпуск,
+## Локальные проверки
+
+После `./gateway setup` из корня проекта запустите проверки параметров TLS.
+Они используют тестовые ответы и не подключаются к VPS.
+
+```bash
+.venv/bin/python -m unittest discover -s checks
+./gateway install --check-syntax --inventory inventory.ini.example
+```
+
+Тест маршрутов использует временный реестр, проверяет повторный выпуск,
 отзыв, конфигурации Xray и загрузку nftables в изолированных сетевых
 пространствах Linux. Требуются `unshare`, `nft` и распакованный бинарник Xray.
 
 ```bash
 .venv/bin/python checks/transports.py /path/to/xray
 ```
+
+## Проверка с устройства
 
 На локальном стенде проверены HTTP и UDP для четырёх профилей одновременно.
 При поочерёдном отключении каналов новые HTTP-запросы проходили только

@@ -22,7 +22,7 @@ def setup():
         python, '-m', 'ansible.cli.galaxy', 'collection', 'install',
         '-r', 'collections/requirements.yml', '-p', '.venv/collections',
     ], check=True, env={**os.environ, 'ANSIBLE_COLLECTIONS_PATH': str(ROOT / '.venv/collections')})
-    print('Окружение готово. Следующий шаг описан в разделе «Настройка» README.md.')
+    print('Окружение готово. Следующий шаг — настройка inventory.ini по guides/README.md.')
 
 
 parser = argparse.ArgumentParser(description='Управление двухузловым Gateway и профилями устройств.')
@@ -30,6 +30,8 @@ commands = parser.add_subparsers(dest='operation', required=True)
 commands.add_parser('setup', help='Установить зависимости на управляющей машине')
 tls = commands.add_parser('tls', help='Проверить TLS-сервис и сохранить его параметры локально')
 tls.add_argument('hostname', help='DNS-имя TLS-сервиса без https:// и порта')
+tls.add_argument('--scope', choices=('both', 'client', 'backbone'), default='both',
+                 help='Применить к обоим участкам, клиентскому входу или Xray Reverse.')
 operations = {
     'install': 'Применить настройки обоих серверов и каналов',
     'validate': 'Проверить службы и связь между серверами',
@@ -77,12 +79,12 @@ try:
         import yaml
         from scripts.tls_target import configure
         try:
-            changed = configure(args.hostname, settings)
+            changed = configure(args.hostname, settings, args.scope)
         except yaml.YAMLError:
             sys.exit('Ошибка YAML в local/transports.yml.')
         except (ValueError, OSError) as error:
             sys.exit(f'Ошибка настройки TLS: {error}')
-        print('Обновлён local/tls.json. Изменения на серверах не применялись.' if changed else 'Параметры TLS не изменились.')
+        print('Обновлён local/tls.json. Для применения выполните ./gateway install.' if changed else 'Параметры TLS не изменились.')
         sys.exit(0)
     from ansible.cli.playbook import PlaybookCLI
 except ModuleNotFoundError as error:

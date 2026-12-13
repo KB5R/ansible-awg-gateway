@@ -20,7 +20,14 @@
 {% if 'awg' in channels %}
     oifname "{{ awg_backbone_interface }}" ip saddr {{ awg_jump_address.split('/')[0] }} accept
 {% endif %}
-    oifname "{{ awg_external_interface }}" ip daddr {{ xray_target_ip }} tcp dport 443 meta mark 0 accept
+{% set targets = xray_tls_overrides | default({}) %}
+{% set addresses = [] %}
+{% for scope, transports in [('client', client_transports), ('backbone', channels)] if 'xray' in transports %}
+{% set _ = addresses.append(targets.get(scope, {}).get('xray_target_ip', xray_target_ip)) %}
+{% endfor %}
+{% for address in addresses | unique %}
+    oifname "{{ awg_external_interface }}" ip daddr {{ address }} tcp dport 443 meta mark 0 accept
+{% endfor %}
 {% else %}
     oifname "{{ awg_external_interface }}" ip daddr {{ awg_jump_public_ip }} tcp dport {{ xray_reverse_port | int }} accept
     oifname "lo" ip daddr 127.0.0.53 udp dport 53 accept

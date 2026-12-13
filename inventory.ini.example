@@ -1,8 +1,8 @@
 [jump]
-jump-node ansible_host=16.17.18.19 awg_external_interface=eth0
+jump-node ansible_host=192.0.2.10 awg_external_interface=eth0
 
 [gateway]
-gateway-node ansible_host=12.13.14.15 awg_external_interface=eth0
+gateway-node ansible_host=198.51.100.20 awg_external_interface=eth0
 
 [all:vars]
 ansible_user=root

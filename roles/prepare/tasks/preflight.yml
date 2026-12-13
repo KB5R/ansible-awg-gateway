@@ -69,13 +69,6 @@
 - name: Проверить параметры Xray до применения firewall
   ansible.builtin.assert:
     that:
-      - xray_server_name is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*[.][a-zA-Z]{2,}$')
-      - xray_target_ip is match('^([0-9]{1,3}[.]){3}[0-9]{1,3}$')
-      - xray_target_ip.split('.') | map('int') | max <= 255
-      - xray_target_ip not in [awg_jump_public_ip, awg_gateway_public_ip]
-      - xray_target_ip.split('.') | map('int') | join('.') == xray_target_ip
-      - xray_target_ip.split('.')[0] | int not in [0, 127]
-      - xray_target_ip.split('.')[0] | int < 224
       - xray_ports | min >= 1 and xray_ports | max <= 65535
       - xray_ports | unique | length == xray_ports | length
       - xray_route_table | int != awg_route_table | int
