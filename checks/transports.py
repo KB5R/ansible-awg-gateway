@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 from urllib.parse import parse_qs, urlsplit
@@ -78,6 +79,20 @@ def check(directory):
         assert json.loads(subprocess.check_output([*STATE, 'export', '--conf', profile]))['changed'] == expected
     assert profile.read_text() == url
     assert profile.with_suffix('.png').read_bytes().startswith(b'\x89PNG')
+    if shutil.which('zbarimg'):
+        payload = subprocess.check_output(['zbarimg', '--quiet', '--raw', profile.with_suffix('.png')],
+                                          stderr=subprocess.DEVNULL)
+        decoded = json.loads(payload)
+        assert decoded['inbounds'][0]['listen'] == '127.0.0.1'
+        outbound = decoded['outbounds'][0]
+        dest = outbound['settings']['vnext'][0]
+        assert (dest['address'], dest['port'], dest['users'][0]['id']) == (parsed.hostname, parsed.port, parsed.username)
+        assert outbound['streamSettings']['realitySettings'] == {
+            'serverName': 'client.example', 'fingerprint': 'firefox',
+            'publicKey': query['pbk'][0], 'shortId': query['sid'][0],
+        }
+        subprocess.run([XRAY, 'run', '-test', '-format', 'json', '-config', 'stdin:'],
+                       input=payload, check=True, stdout=subprocess.DEVNULL)
     for node in ['jump', 'gateway']:
         for clients in [['awg'], ['xray'], ['awg', 'xray']]:
             for channels in [['awg'], ['xray'], ['awg', 'xray']]:

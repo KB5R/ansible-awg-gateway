@@ -94,7 +94,11 @@ Xray перезапускает службу на `jump`, включая обр�
 | --- | --- | --- |
 | `.conf` | Конфигурация AWG | — |
 | `.url` | Ссылка `vpn://` | Ссылка `vless://` |
-| `.png` | QR с текстом профиля | QR со ссылкой VLESS |
+| `.png` | QR с текстом профиля | QR с конфигурацией Xray в формате JSON |
+
+Для Xray сканируйте PNG из приложения AmneziaVPN. Встроенный сканер
+[распознаёт JSON по полям `inbounds` и `outbounds`](https://github.com/amnezia-vpn/amnezia-client/blob/5.1.1.10/client/core/controllers/selfhosted/importController.cpp#L268-L278).
+Для обновления старого QR выполните `./gateway export <имя>`. Ключи сохраняются.
 
 В AmneziaVPN выберите добавление подключения по ключу и вставьте содержимое
 `.url`. Для AWG доступен также импорт файла `.conf`. При использовании QR

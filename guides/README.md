@@ -123,7 +123,7 @@ ls -l local/clients/phone/
 | `local/clients/phone/phone.url` | Ключ Amnezia для AWG |
 | `local/clients/phone/phone.png` | QR с текстом конфигурации AWG |
 | `local/clients/tablet/tablet.url` | Ссылка VLESS для Xray |
-| `local/clients/tablet/tablet.png` | QR со ссылкой VLESS |
+| `local/clients/tablet/tablet.png` | QR с конфигурацией Xray в формате JSON |
 
 Xray не создаёт файл `.conf`. Передавайте владельцу только его профиль
 через защищённый канал. Ссылка, QR и файл конфигурации дают доступ.

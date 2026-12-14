@@ -16,6 +16,7 @@ import struct
 import tempfile
 import uuid
 import zlib
+from urllib.parse import parse_qsl, urlsplit
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
@@ -51,6 +52,29 @@ def amnezia_url(config):
     raw = config.encode('utf-8')
     packed = struct.pack('>I', len(raw)) + zlib.compress(raw, 8)
     return 'vpn://' + base64.urlsafe_b64encode(packed).decode().rstrip('=')
+
+
+def xray_qr_payload(uri):
+    """Amnezia's QR reader recognizes Xray JSON before it tries text-key import."""
+    endpoint = urlsplit(uri.strip())
+    options = dict(parse_qsl(endpoint.query, strict_parsing=True))
+    if (endpoint.scheme != 'vless' or not endpoint.hostname or not endpoint.port
+            or not endpoint.username or options.get('type') != 'tcp'
+            or options.get('security') != 'reality'):
+        raise ValueError('Expected a VLESS TCP REALITY profile')
+    user = {'id': str(uuid.UUID(endpoint.username)), 'encryption': options['encryption'],
+            'flow': options['flow']}
+    destination = {'address': endpoint.hostname, 'port': endpoint.port, 'users': [user]}
+    reality = {'serverName': options['sni'], 'fingerprint': options['fp'],
+               'publicKey': options['pbk'], 'shortId': options['sid']}
+    config = {
+        'inbounds': [{'listen': '127.0.0.1', 'port': 10808, 'protocol': 'socks',
+                      'settings': {'udp': True}}],
+        'outbounds': [{'protocol': 'vless', 'settings': {'vnext': [destination]},
+                       'streamSettings': {'network': 'tcp', 'security': 'reality',
+                                          'realitySettings': reality}}],
+    }
+    return json.dumps(config, separators=(',', ':'))
 
 
 def reality_identity():
@@ -104,12 +128,13 @@ def main():
         path = Path(args.conf)
         config = path.read_text()
         is_xray = path.suffix == '.url'
-        if is_xray and not config.startswith('vless://'):
-            raise ValueError('Expected a VLESS URI')
         changed = False
         # Native .conf QR is accepted by the standalone AWG apps.
         import io
-        image = qrcode.make(config.strip() if is_xray else config)
+        if is_xray:
+            image = qrcode.make(xray_qr_payload(config), error_correction=qrcode.constants.ERROR_CORRECT_L)
+        else:
+            image = qrcode.make(config)
         output = io.BytesIO()
         image.save(output, format='PNG')
         if not is_xray:
