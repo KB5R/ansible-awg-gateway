@@ -1,0 +1,39 @@
+---
+- name: Проверить источник данных
+  ansible.builtin.assert:
+    that:
+      - groups['jump'] | length == 1
+      - users_activity_output is defined
+
+- name: Прочитать время последнего обмена ключами AWG
+  ansible.builtin.command:
+    argv: [awg, show, "{{ awg_client_interface }}", latest-handshakes]
+  register: users_awg_activity
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when: "'awg' in client_transports"
+
+- name: Прочитать состояние Xray на Jump
+  ansible.builtin.import_role:
+    name: xray
+    tasks_from: activity
+
+- name: Передать результаты управляющему процессу
+  ansible.builtin.copy:
+    content: "{{ users_snapshot | to_json }}"
+    dest: "{{ users_activity_output }}"
+    mode: "0600"
+  vars:
+    users_snapshot:
+      awg: "{{ users_awg_activity.stdout if users_awg_activity.rc | default(1) == 0 else none }}"
+      xray: "{{ (xray_activity.stdout | from_json).get('users', []) if xray_activity.rc | default(1) == 0 else none }}"
+      recent: "{{ (xray_recent.content | b64decode | from_json) if xray_recent.content is defined else {} }}"
+      enabled: "{{ client_transports }}"
+      channels: "{{ gateway_backbones }}"
+      legacy: "{{ backbone_transport }}"
+      track_xray: "{{ xray_user_activity is sameas true }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  no_log: true

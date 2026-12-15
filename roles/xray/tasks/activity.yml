@@ -1,0 +1,21 @@
+---
+- name: Запросить имена активных профилей Xray
+  ansible.builtin.command:
+    argv:
+      - /usr/local/lib/awg-xray/{{ xray_version }}/xray
+      - api
+      - statsgetallonlineusers
+      - --server=unix:///run/awg-xray/activity.sock
+  register: xray_activity
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when: "'xray' in client_transports and xray_user_activity is sameas true"
+
+- name: Получить последние отметки из памяти Jump
+  ansible.builtin.slurp:
+    src: /run/awg-xray/last-seen.json
+  register: xray_recent
+  failed_when: false
+  no_log: true
+  when: "'xray' in client_transports and xray_user_activity is sameas true"

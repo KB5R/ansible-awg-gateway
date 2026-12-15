@@ -1,0 +1,10 @@
+---
+- name: Проверить активность клиентских профилей
+  hosts: jump
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Прочитать состояние входных транспортов
+      ansible.builtin.import_role:
+        name: users
+        tasks_from: activity

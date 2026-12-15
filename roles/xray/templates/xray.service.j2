@@ -2,11 +2,18 @@
 Description=Gateway Xray
 Requires=nftables.service
 After=nftables.service network-online.target
+{% if 'jump' in group_names and 'xray' in client_transports and xray_user_activity | default(false) is sameas true %}
+Wants=awg-xray-activity.service
+{% endif %}
 
 [Service]
 User=awg-xray
 Group=awg-xray
 {% if 'jump' in group_names %}
+{% if 'xray' in client_transports and xray_user_activity | default(false) is sameas true %}
+RuntimeDirectory=awg-xray
+RuntimeDirectoryMode=0700
+{% endif %}
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
 ExecStartPre=+/usr/local/sbin/awg-xray-routes up

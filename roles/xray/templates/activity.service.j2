@@ -1,0 +1,21 @@
+[Unit]
+Description=Gateway Xray last activity
+After=awg-xray.service
+PartOf=awg-xray.service
+Requisite=awg-xray.service
+
+[Service]
+User=awg-xray
+Group=awg-xray
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/awg-xray/activity.py /usr/local/lib/awg-xray/{{ xray_version }}/xray
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/run/awg-xray
+InaccessiblePaths=/etc/awg-xray
+UMask=0077

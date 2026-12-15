@@ -23,6 +23,11 @@
 {
   "log": {"loglevel": "warning", "access": "none"},
 {% if jump %}
+{% if 'xray' in client_transports and xray_user_activity | default(false) is sameas true %}
+  "stats": {},
+  "policy": {"levels": {"0": {"statsUserOnline": true}}},
+  "api": {"tag": "activity", "listen": "/run/awg-xray/activity.sock", "services": ["StatsService"]},
+{% endif %}
   "inbounds": [
 {% if 'xray' in client_transports %}
 {% set accounts = [] %}

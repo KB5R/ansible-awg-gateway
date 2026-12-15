@@ -32,6 +32,12 @@ tls = commands.add_parser('tls', help='Проверить TLS-сервис и с
 tls.add_argument('hostname', help='DNS-имя TLS-сервиса без https:// и порта')
 tls.add_argument('--scope', choices=('both', 'client', 'backbone'), default='both',
                  help='Применить к обоим участкам, клиентскому входу или Xray Reverse.')
+user = commands.add_parser('user', help='Проверить активность устройств')
+listing = user.add_subparsers(dest='action', required=True).add_parser(
+    'list', help='Показать профили и время последней замеченной активности')
+listing.add_argument('--watch', action='store_true', help='Обновлять отметки раз в минуту до Ctrl+C')
+listing.add_argument('--inventory', default='inventory.ini', help='Файл узлов')
+listing.add_argument('--check-syntax', action='store_true', help='Проверить синтаксис локально')
 operations = {
     'install': 'Применить настройки обоих серверов и каналов',
     'validate': 'Проверить службы и связь между серверами',
@@ -86,18 +92,22 @@ try:
             sys.exit(f'Ошибка настройки TLS: {error}')
         print('Обновлён local/tls.json. Для применения выполните ./gateway install.' if changed else 'Параметры TLS не изменились.')
         sys.exit(0)
-    from ansible.cli.playbook import PlaybookCLI
+    if args.operation != 'user' or args.check_syntax:
+        from ansible.cli.playbook import PlaybookCLI
 except ModuleNotFoundError as error:
     sys.exit(f'Отсутствует модуль {error.name}. Выполните ./gateway setup')
 
 os.environ['PATH'] = str(python.parent) + os.pathsep + os.environ['PATH']
-play = {'install': 'site', 'validate': 'validate'}.get(args.operation, 'clients')
+play = {'install': 'site', 'validate': 'validate', 'user': 'activity'}.get(args.operation, 'clients')
 argv = ['ansible-playbook', '-i', args.inventory, f'playbooks/{play}.yml']
 for source in (settings.with_name('tls.json'), settings):
     if source.is_file():
         argv.extend(['-e', '@' + str(source)])
 if args.check_syntax:
     argv.append('--syntax-check')
+if play == 'activity' and not args.check_syntax:
+    from scripts.activity import show_activity
+    sys.exit(show_activity(python, argv[1:], ROOT / 'local', args.watch))
 if play == 'site':
     argv.extend(['--tags', 'install'])
 if play == 'clients':

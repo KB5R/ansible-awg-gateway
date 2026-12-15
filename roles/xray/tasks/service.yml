@@ -1,0 +1,32 @@
+---
+- name: Установить наблюдение за профилями на Jump
+  when: "'jump' in group_names and 'xray' in client_transports and xray_user_activity is sameas true"
+  block:
+    - name: Установить сборщик отметок активности
+      ansible.builtin.copy:
+        src: activity.py
+        dest: /usr/local/lib/awg-xray/activity.py
+        mode: "0644"
+      register: xray_sampler_script
+
+    - name: Установить службу наблюдения
+      ansible.builtin.template:
+        src: activity.service.j2
+        dest: /etc/systemd/system/awg-xray-activity.service
+        mode: "0644"
+      register: xray_sampler_unit
+
+- name: Установить службу Xray
+  ansible.builtin.template:
+    src: xray.service.j2
+    dest: /etc/systemd/system/awg-xray.service
+    mode: "0644"
+
+- name: Применить настройки Xray
+  ansible.builtin.import_tasks: configure.yml
+
+- name: Проверить службу наблюдения на Jump
+  ansible.builtin.systemd_service:
+    name: awg-xray-activity.service
+    state: "{{ 'restarted' if (xray_sampler_script.changed or xray_sampler_unit.changed) and not xray_service_result.changed else 'started' }}"
+  when: "'jump' in group_names and 'xray' in client_transports and xray_user_activity is sameas true"

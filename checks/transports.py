@@ -112,6 +112,22 @@ def check(directory):
                 if 'xray' not in channels and (node == 'gateway' or 'xray' not in clients):
                     continue
                 config = render('xray', 'config.json.j2', variables)
+                assert 'api' not in json.loads(config)
+                enabled = dict(variables, xray_user_activity=True)
+                observed = render('xray', 'config.json.j2', enabled)
+                probe = json.loads(observed)
+                unit = render('xray', 'xray.service.j2', dict(enabled, xray_version='test'))
+                if node == 'jump' and 'xray' in clients:
+                    assert probe['api']['listen'] == '/run/awg-xray/activity.sock'
+                    assert probe['api']['services'] == ['StatsService']
+                    assert probe['policy']['levels']['0'] == {'statsUserOnline': True}
+                    assert probe['log']['access'] == 'none'
+                    assert 'RuntimeDirectoryMode=0700' in unit
+                    subprocess.run([XRAY, 'run', '-test', '-format', 'json', '-config', 'stdin:'],
+                                   input=observed.encode(), check=True, stdout=subprocess.DEVNULL)
+                else:
+                    assert observed == config
+                    assert 'RuntimeDirectory=' not in unit
                 if node == 'jump':
                     for entry in json.loads(config)['inbounds']:
                         if entry['tag'] not in ('devices', 'backbone'):

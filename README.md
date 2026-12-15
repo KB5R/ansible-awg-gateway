@@ -153,7 +153,9 @@ backbone_transports: [awg, xray]
 | Действие | Команда |
 | --- | --- |
 | Сменить канал без перевыпуска | `./gateway route laptop --backbone awg` |
-| Показать маршруты | `./gateway list` |
+| Показать маршруты без подключения к VPS | `./gateway list` |
+| [Последняя активность](guides/profiles.md#последняя-активность) | `./gateway user list` |
+| Обновлять отметки раз в минуту | `./gateway user list --watch` |
 | Восстановить файлы профиля | `./gateway export iphone` |
 | Отозвать доступ | `./gateway remove iphone` |
 
