@@ -30,11 +30,5 @@
     include: [xray]
     mode: "0755"
 
-- name: Настроить маршрутизацию Xray
-  ansible.builtin.template:
-    src: routes.sh.j2
-    dest: /usr/local/sbin/awg-xray-routes
-    mode: "0755"
-
-- name: Настроить службы Xray
-  ansible.builtin.import_tasks: service.yml
+- name: Настроить установленный Xray
+  ansible.builtin.import_tasks: configure_service.yml

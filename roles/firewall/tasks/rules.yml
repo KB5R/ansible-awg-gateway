@@ -1,19 +1,6 @@
 ---
-- name: Прочитать только адреса AWG для распределения по каналам
-  ansible.builtin.command:
-    argv:
-      - "{{ ansible_playbook_python }}"
-      - "{{ playbook_dir }}/../scripts/state.py"
-      - routes
-      - --state
-      - "{{ awg_state_dir }}/state.json"
-      - --legacy-backbone
-      - "{{ backbone_transport }}"
-  delegate_to: localhost
-  become: false
-  register: firewall_addresses
-  changed_when: false
-  when: "'jump' in group_names and 'awg' in client_transports and gateway_backbones | length == 2"
+- name: Загрузить адреса для правил
+  ansible.builtin.import_tasks: addresses.yml
 
 - name: Подготовить и проверить правила
   ansible.builtin.template:

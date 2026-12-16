@@ -1,0 +1,3 @@
+---
+- name: Синхронизировать доступ Xray
+  ansible.builtin.import_tasks: configure.yml

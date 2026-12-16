@@ -1,0 +1,29 @@
+---
+- name: Создать каталог состояния
+  ansible.builtin.file:
+    path: "{{ awg_state_dir }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  become: false
+
+- name: Проверить локальный реестр
+  ansible.builtin.stat:
+    path: "{{ awg_state_dir }}/state.json"
+  delegate_to: localhost
+  become: false
+  register: transports_local_state
+
+- name: Проверить конфигурацию сервера
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "/etc/amnezia/amneziawg/{{ awg_backbone_interface }}.conf"
+    - "/etc/amnezia/amneziawg/{{ awg_client_interface }}.conf"
+    - /etc/awg-xray/config.json
+  register: transports_existing_config
+
+- name: Защитить существующие ключи
+  ansible.builtin.assert:
+    that: transports_local_state.stat.exists or not (transports_existing_config.results | selectattr('stat.exists') | list)
+    fail_msg: "Восстановите local/state.json из резервной копии: сервер уже настроен."

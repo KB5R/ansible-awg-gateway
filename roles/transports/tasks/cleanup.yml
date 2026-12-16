@@ -1,0 +1,17 @@
+---
+- name: Найти ранее установленные службы
+  ansible.builtin.service_facts:
+
+- name: Остановить отключённые транспорты
+  ansible.builtin.systemd_service:
+    name: "{{ item.name }}"
+    state: stopped
+    enabled: false
+  loop:
+    - name: "awg-quick@{{ awg_backbone_interface }}.service"
+      active: "{{ 'awg' in gateway_backbones }}"
+    - name: "awg-quick@{{ awg_client_interface }}.service"
+      active: "{{ 'jump' in group_names and 'awg' in client_transports }}"
+    - name: awg-xray.service
+      active: "{{ 'xray' in gateway_backbones or ('jump' in group_names and 'xray' in client_transports) }}"
+  when: not item.active and item.name in ansible_facts.services

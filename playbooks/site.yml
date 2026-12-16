@@ -10,15 +10,39 @@
         name: prepare
         tasks_from: resolve_tls
       when:
+        - "'awg' not in ansible_run_tags and 'xray' not in ansible_run_tags"
         - "'xray' in client_transports or 'xray' in gateway_backbones"
 
 - name: Настроить инфраструктуру Gateway
   hosts: jump:gateway
   become: true
-  gather_facts: true
+  gather_facts: false
   serial: 1
+  vars:
+    transports_selected: "{{ ansible_run_tags | intersect(['awg', 'xray']) }}"
+    transports_enabled: "{{ gateway_backbones | union(client_transports if 'jump' in group_names else []) }}"
+    transports_on_node: "{{ transports_enabled | intersect(transports_selected) if transports_selected else transports_enabled }}"
 
   tasks:
+    - name: Проверить выбор транспорта
+      ansible.builtin.assert:
+        that:
+          - transports_selected | length == 1
+          - transports_selected[0] in client_transports + gateway_backbones
+          - ansible_run_tags | length == 1
+        fail_msg: Для apply выберите один включённый транспорт. Для изменения состава выполните ./gateway install.
+      when: transports_selected | length > 0
+      tags: [always]
+
+    - name: Пропустить узел без выбранного транспорта
+      ansible.builtin.meta: end_host
+      when: transports_selected | length > 0 and not transports_on_node
+      tags: [always]
+
+    - name: Собрать сведения о сервере
+      ansible.builtin.setup:
+      tags: [always]
+
     - name: 00 | Подготовить сервер
       ansible.builtin.include_role:
         name: prepare
@@ -40,10 +64,10 @@
 
     - name: 03 | Настроить транспорты
       ansible.builtin.include_role:
-        name: awg
+        name: transports
         apply:
-          tags: [awg, install]
-      tags: [awg, install]
+          tags: [awg, xray, install]
+      tags: [awg, xray, install]
 
     - name: 04 | Синхронизировать клиентов
       ansible.builtin.include_role:

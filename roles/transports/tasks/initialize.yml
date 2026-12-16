@@ -1,0 +1,18 @@
+---
+- name: Создать или загрузить ключи
+  ansible.builtin.command:
+    argv: >-
+      {{ [ansible_playbook_python, playbook_dir ~ '/../scripts/state.py', 'init',
+          '--state', awg_state_dir ~ '/state.json', '--legacy-backbone', backbone_transport]
+         + (['--enable-xray'] if 'xray' in client_transports or 'xray' in gateway_backbones else []) }}
+    stdin: "{{ transports_address_plan | to_json }}"
+  vars:
+    transports_address_plan:
+      client_subnet: "{{ awg_client_subnet }}"
+      backbone_subnet: "{{ awg_backbone_subnet }}"
+      reserved: ['{{ awg_client_server_address.split("/")[0] }}', "{{ awg_probe_address }}"]
+  delegate_to: localhost
+  become: false
+  register: transports_init
+  no_log: true
+  changed_when: transports_init.rc == 0 and (transports_init.stdout | from_json).changed

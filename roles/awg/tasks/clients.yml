@@ -1,4 +1,12 @@
 ---
+- name: Обновить распределение адресов AWG между каналами
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: rules
+    apply:
+      tags: [always]
+  when: gateway_backbones | length == 2
+
 - name: Обновить конфигурацию клиентов
   ansible.builtin.template:
     src: client-server.conf.j2

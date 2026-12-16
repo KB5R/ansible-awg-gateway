@@ -1,0 +1,72 @@
+---
+- name: Подготовить полную установку
+  ansible.builtin.include_tasks: prepare.yml
+  when: not transports_selected
+
+- name: Заблокировать реестр
+  ansible.builtin.command:
+    argv: [mkdir, "{{ awg_state_dir }}/.lock"]
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: Настроить транспорты и реестр
+  block:
+    - name: Подготовить ключи для установки
+      ansible.builtin.include_tasks: initialize.yml
+      when: not transports_selected
+
+    - name: Прочитать существующий реестр без генерации ключей
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../scripts/state.py", read, --state, "{{ awg_state_dir }}/state.json"]
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: transports_read
+      no_log: true
+      when: transports_selected | length > 0
+
+    - name: Загрузить реестр
+      ansible.builtin.set_fact:
+        transports_registry: "{{ ((transports_read if transports_selected else transports_init).stdout | from_json).state }}"
+      no_log: true
+
+    - name: Проверить совместимость с установленными правилами
+      ansible.builtin.include_role:
+        name: firewall
+        tasks_from: verify
+        apply:
+          tags: [awg, xray]
+      when: transports_selected | length > 0
+
+    - name: Отключить исключённые из установки службы
+      ansible.builtin.include_tasks: cleanup.yml
+      when: not transports_selected
+
+    - name: Применить настройки AWG
+      ansible.builtin.include_role:
+        name: awg
+        tasks_from: "{{ 'apply' if transports_selected else 'main' }}"
+        apply:
+          tags: [install, awg]
+      vars:
+        awg_registry: "{{ transports_registry }}"
+      when: "'awg' in transports_on_node"
+
+    - name: Применить настройки Xray
+      ansible.builtin.include_role:
+        name: xray
+        tasks_from: "{{ 'apply' if transports_selected else 'main' }}"
+        apply:
+          tags: [install, xray]
+      vars:
+        xray_registry: "{{ transports_registry }}"
+      when: "'xray' in transports_on_node"
+  always:
+    - name: Разблокировать реестр
+      ansible.builtin.file:
+        path: "{{ awg_state_dir }}/.lock"
+        state: absent
+      delegate_to: localhost
+      become: false
+      changed_when: false

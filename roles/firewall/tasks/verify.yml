@@ -1,0 +1,20 @@
+---
+- name: Загрузить адреса для проверки
+  ansible.builtin.import_tasks: addresses.yml
+
+- name: Сверить ожидаемые правила с сохранёнными без применения
+  ansible.builtin.command:
+    argv: [cmp, -s, "/etc/nftables.conf", "-"]
+    stdin: "{{ lookup('ansible.builtin.template', 'nftables.conf.j2') }}"
+    stdin_add_newline: false
+  vars:
+    firewall_routes: "{{ firewall_addresses.stdout | from_json }}"
+  register: firewall_comparison
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Не применять транспорт отдельно при расхождении правил
+  ansible.builtin.assert:
+    that: firewall_comparison.rc | default(1) == 0
+    fail_msg: Не удалось подтвердить совпадение /etc/nftables.conf. Проверьте настройки и выполните ./gateway install.

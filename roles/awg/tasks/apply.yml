@@ -1,0 +1,14 @@
+---
+- name: Проверить наличие установленного AWG
+  ansible.builtin.stat:
+    path: /usr/bin/awg-quick
+    get_checksum: false
+  register: awg_installed
+
+- name: Проверить готовность AWG к обновлению конфигурации
+  ansible.builtin.assert:
+    that: awg_installed.stat.executable | default(false)
+    fail_msg: Для установки AWG выполните ./gateway install.
+
+- name: Применить настройки установленного AWG
+  ansible.builtin.import_tasks: configure.yml

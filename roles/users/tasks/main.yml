@@ -63,29 +63,23 @@
       when: users_operation in ['add', 'export']
       no_log: true
 
-    - name: Обновить распределение адресов AWG между каналами
+    - name: Синхронизировать выбранные клиентские входы
       ansible.builtin.include_role:
-        name: firewall
-        tasks_from: rules
-      when:
-        - users_operation in ['add', 'route', 'remove', 'reconcile']
-        - "'awg' in client_transports and gateway_backbones | length == 2"
-
-    - name: Применить список клиентов
-      ansible.builtin.include_role:
-        name: awg
+        name: "{{ users_input }}"
         tasks_from: clients
+        apply:
+          tags: [always]
       vars:
+        users_profile: "{{ users_registry.clients.get(client_name | default(''), {}) }}"
+        users_inputs: >-
+          {{ client_transports if users_operation == 'reconcile'
+             else [users_profile.get('transport', 'awg')] if users_profile else [] }}
         awg_registry: "{{ users_registry }}"
-      when: users_operation in ['add', 'route', 'remove', 'reconcile'] and 'awg' in client_transports
-
-    - name: Синхронизировать доступ Xray
-      ansible.builtin.include_role:
-        name: xray
-        tasks_from: configure
-      vars:
         xray_registry: "{{ users_registry }}"
-      when: users_operation in ['add', 'route', 'remove', 'reconcile'] and 'xray' in client_transports
+      loop: "{{ users_inputs | select('in', ['awg', 'xray']) | select('in', client_transports) | list }}"
+      loop_control:
+        loop_var: users_input
+      when: users_operation in ['add', 'route', 'remove', 'reconcile']
 
     - name: Завершить отзыв клиента
       ansible.builtin.command:

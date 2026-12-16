@@ -40,6 +40,7 @@ listing.add_argument('--inventory', default='inventory.ini', help='Файл уз
 listing.add_argument('--check-syntax', action='store_true', help='Проверить синтаксис локально')
 operations = {
     'install': 'Применить настройки обоих серверов и каналов',
+    'apply': 'Применить настройки одного установленного транспорта без полной установки',
     'validate': 'Проверить службы и связь между серверами',
     'list': 'Показать зарегистрированные устройства',
     'add': 'Выпустить профиль подключения устройства к jump',
@@ -49,6 +50,8 @@ operations = {
 }
 for command, description in operations.items():
     sub = commands.add_parser(command, help=description, description=description)
+    if command == 'apply':
+        sub.add_argument('transport', choices=('awg', 'xray'), help='Установленный транспорт')
     if command in ('add', 'export', 'remove', 'route'):
         sub.add_argument('name', help='Имя профиля устройства')
     if command == 'add':
@@ -98,7 +101,7 @@ except ModuleNotFoundError as error:
     sys.exit(f'Отсутствует модуль {error.name}. Выполните ./gateway setup')
 
 os.environ['PATH'] = str(python.parent) + os.pathsep + os.environ['PATH']
-play = {'install': 'site', 'validate': 'validate', 'user': 'activity'}.get(args.operation, 'clients')
+play = {'install': 'site', 'apply': 'site', 'validate': 'validate', 'user': 'activity'}.get(args.operation, 'clients')
 argv = ['ansible-playbook', '-i', args.inventory, f'playbooks/{play}.yml']
 for source in (settings.with_name('tls.json'), settings):
     if source.is_file():
@@ -109,7 +112,7 @@ if play == 'activity' and not args.check_syntax:
     from scripts.activity import show_activity
     sys.exit(show_activity(python, argv[1:], ROOT / 'local', args.watch))
 if play == 'site':
-    argv.extend(['--tags', 'install'])
+    argv.extend(['--tags', args.transport if args.operation == 'apply' else 'install'])
 if play == 'clients':
     extra = {}
     if hasattr(args, 'name'):

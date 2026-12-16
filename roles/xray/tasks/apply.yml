@@ -1,0 +1,16 @@
+---
+- name: Проверить наличие установленной версии Xray
+  ansible.builtin.stat:
+    path: "/usr/local/lib/awg-xray/{{ xray_version }}/xray"
+    get_checksum: false
+  register: xray_installed
+
+- name: Проверить готовность Xray к обновлению конфигурации
+  ansible.builtin.assert:
+    that:
+      - xray_installed.stat.executable | default(false)
+      - xray_registry.xray is defined
+    fail_msg: Для установки Xray или обновления версии выполните ./gateway install.
+
+- name: Применить настройки установленного Xray
+  ansible.builtin.import_tasks: configure_service.yml
