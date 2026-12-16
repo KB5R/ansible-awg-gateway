@@ -38,8 +38,8 @@ firewall, разрешите SSH и [порты выбранных трансп�
 В Windows выполняйте команды в Ubuntu под WSL 2.
 
 ```bash
-git clone https://github.com/KB5R/ansible-awg-gateway.git
-cd ansible-awg-gateway
+git clone https://github.com/KB5R/Rift.git
+cd Rift
 ./gateway setup
 ./gateway install --check-syntax --inventory inventory.ini.example
 ```

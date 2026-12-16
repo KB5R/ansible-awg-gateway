@@ -64,8 +64,8 @@ Xray Reverse передаёт TCP и UDP. Для проверки использ
 [Python, venv и SSH](guides/installation.md#зависимости-управляющей-машины).
 
 ```bash
-git clone https://github.com/KB5R/ansible-awg-gateway.git
-cd ansible-awg-gateway
+git clone https://github.com/KB5R/Rift.git
+cd Rift
 ./gateway setup
 cp -n inventory.ini.example inventory.ini
 ```
