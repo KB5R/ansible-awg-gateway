@@ -1,7 +1,32 @@
 ---
-awg_tools_commit: ee0f0a9aa34ff0a0da4b3433b9512781cfe02843
-awg_kernel_commit: 63ed35de3d3f135b17e8eae0b84949e7700303be
-awg_dkms_version: "{{ awg_kernel_commit[:12] }}"
+# При обновлении меняйте тег и SHA-256 соответствующих архивов вместе.
+# Контрольные суммы относятся к файлам загрузки до распаковки.
 awg_source_dir: /usr/local/src
-awg_tools_source: "{{ awg_source_dir }}/amneziawg-tools-{{ awg_tools_commit }}"
-awg_kernel_source: "{{ awg_source_dir }}/amneziawg-kernel-{{ awg_kernel_commit }}"
+
+# Утилиты awg и awg-quick для x86_64 на Ubuntu 24.04 берём из готового ZIP.
+# В релизе upstream сборка для Ubuntu называется ubuntu-22.04.
+# https://github.com/amnezia-vpn/amneziawg-tools/releases
+awg_tools_version: v3.1.20260812
+awg_tools_repo: https://github.com/amnezia-vpn/amneziawg-tools
+awg_tools_release:
+  x86_64:
+    archive: ubuntu-22.04-amneziawg-tools.zip
+    sha256: 919e9d0a367c7c72f9c16b7d0a9e4840b943628353b2210a33cb4b582785ba56
+
+# В ZIP нет файлов systemd. Из архива исходников того же тега берём
+# wg-quick@.service и wg-quick.target. На ARM64 из него также собираем утилиты.
+awg_tools_source_url: "{{ awg_tools_repo }}/archive/refs/tags/{{ awg_tools_version }}.tar.gz"
+awg_tools_source_sha256: dbd8ce0748d835d18f30bb76720246b7bfc80bd09cd17c379b1c59f683a18493
+awg_tools_source: "{{ awg_source_dir }}/amneziawg-tools-{{ awg_tools_version | regex_replace('^v', '') }}"
+
+# Модуль ядра собирает DKMS под ядро конкретной VPS из исходников по тегу.
+# https://github.com/amnezia-vpn/amneziawg-linux-kernel-module/tags
+awg_kernel_version: v3.1.20261113-02
+awg_kernel_repo: https://github.com/amnezia-vpn/amneziawg-linux-kernel-module
+awg_kernel_source_url: "{{ awg_kernel_repo }}/archive/refs/tags/{{ awg_kernel_version }}.tar.gz"
+awg_kernel_source_sha256: 92cadd8fc7e885a2d34b439e3844f2394ebfc9908a42e11dd993163f3e18d405
+awg_kernel_source: "{{ awg_source_dir }}/amneziawg-linux-kernel-module-{{ awg_kernel_version | regex_replace('^v', '') }}"
+
+# Этот тег уже установлен на прежних узлах как первые 12 символов Git SHA.
+# Для новых тегов DKMS использует номер версии без префикса v.
+awg_dkms_version: "{{ '63ed35de3d3f' if awg_kernel_version == 'v3.1.20261113-02' else awg_kernel_version | regex_replace('^v', '') }}"

@@ -1,43 +1,43 @@
 ---
-- name: Установить зависимости сборки
+- name: Установить зависимости DKMS и распаковки архивов
   ansible.builtin.apt:
-    name: [ca-certificates, git, build-essential, dkms, libelf-dev, "linux-headers-{{ ansible_facts.kernel }}"]
+    name: [ca-certificates, unzip, build-essential, dkms, libelf-dev, "linux-headers-{{ ansible_facts.kernel }}"]
     state: present
     update_cache: true
     cache_valid_time: 3600
 
-- name: Получить исходники AWG
-  ansible.builtin.git:
-    repo: "https://github.com/amnezia-vpn/{{ item.repo }}.git"
-    dest: "{{ item.dest }}"
-    version: "{{ item.commit }}"
-  loop:
-    - repo: amneziawg-tools
-      dest: "{{ awg_tools_source }}"
-      commit: "{{ awg_tools_commit }}"
-    - repo: amneziawg-linux-kernel-module
-      dest: "{{ awg_kernel_source }}"
-      commit: "{{ awg_kernel_commit }}"
-  loop_control:
-    label: "{{ item.repo }}"
-
-- name: Собрать утилиты AWG
-  community.general.make:
-    chdir: "{{ awg_tools_source }}/src"
+- name: Создать каталог исходников AWG
+  ansible.builtin.file:
+    path: "{{ awg_source_dir }}"
+    state: directory
+    mode: "0755"
 
 - name: Установить утилиты и службы AWG
-  ansible.builtin.copy:
-    src: "{{ awg_tools_source }}/src/{{ item.src }}"
-    dest: "{{ item.dest }}"
-    remote_src: true
-    mode: "{{ item.mode }}"
-  loop:
-    - { src: wg, dest: /usr/bin/awg, mode: "0755" }
-    - { src: wg-quick/linux.bash, dest: /usr/bin/awg-quick, mode: "0755" }
-    - { src: systemd/wg-quick@.service, dest: /etc/systemd/system/awg-quick@.service, mode: "0644" }
-    - { src: systemd/wg-quick.target, dest: /etc/systemd/system/awg-quick.target, mode: "0644" }
-  loop_control:
-    label: "{{ item.dest }}"
+  ansible.builtin.import_tasks: tools.yml
+  vars:
+    awg_release: "{{ awg_tools_release.get(ansible_facts.architecture, {}) }}"
+
+- name: Проверить регистрацию исходников в DKMS
+  ansible.builtin.stat:
+    path: "/var/lib/dkms/amneziawg/{{ awg_dkms_version }}/source"
+    follow: true
+  register: awg_dkms_source
+
+- name: Получить исходники модуля для новой регистрации DKMS
+  when: not awg_dkms_source.stat.exists
+  block:
+    - name: Скачать и проверить архив модуля ядра
+      ansible.builtin.get_url:
+        url: "{{ awg_kernel_source_url }}"
+        checksum: "sha256:{{ awg_kernel_source_sha256 }}"
+        dest: "/var/cache/amneziawg-kernel-{{ awg_kernel_version }}.tar.gz"
+        mode: "0644"
+
+    - name: Распаковать исходники модуля ядра
+      ansible.builtin.unarchive:
+        src: "/var/cache/amneziawg-kernel-{{ awg_kernel_version }}.tar.gz"
+        dest: "{{ awg_source_dir }}"
+        remote_src: true
 
 - name: Подготовить исходники DKMS
   ansible.builtin.command:
@@ -73,7 +73,8 @@
   ansible.builtin.command:
     argv: [dkms, install, -m, amneziawg, -v, "{{ awg_dkms_version }}", -k, "{{ ansible_facts.kernel }}"]
   when: >-
-    not (awg_dkms_status.stdout is search('amneziawg/' ~ awg_dkms_version ~ ', ' ~ (ansible_facts.kernel | regex_escape) ~ ', [^\n]+: installed'))
+    not (awg_dkms_status.stdout is search('amneziawg/' ~ (awg_dkms_version | regex_escape) ~ ', ' ~
+    (ansible_facts.kernel | regex_escape) ~ ', [^\n]+: installed'))
   changed_when: true
 
 - name: Загрузить модуль AWG

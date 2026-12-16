@@ -1,0 +1,55 @@
+---
+- name: Скачать и проверить архив AWG Tools с файлами systemd
+  ansible.builtin.get_url:
+    url: "{{ awg_tools_source_url }}"
+    checksum: "sha256:{{ awg_tools_source_sha256 }}"
+    dest: "/var/cache/amneziawg-tools-{{ awg_tools_version }}.tar.gz"
+    mode: "0644"
+
+- name: Распаковать исходники AWG Tools
+  ansible.builtin.unarchive:
+    src: "/var/cache/amneziawg-tools-{{ awg_tools_version }}.tar.gz"
+    dest: "{{ awg_source_dir }}"
+    mode: "u=rwX,g=rX,o=rX"
+    remote_src: true
+
+- name: Получить готовые утилиты для архитектуры сервера
+  when: awg_release | length > 0
+  block:
+    - name: Скачать и проверить релиз AWG Tools
+      ansible.builtin.get_url:
+        url: "{{ awg_tools_repo }}/releases/download/{{ awg_tools_version }}/{{ awg_release.archive }}"
+        checksum: "sha256:{{ awg_release.sha256 }}"
+        dest: "/var/cache/awg-{{ awg_tools_version }}-{{ awg_release.archive }}"
+        mode: "0644"
+
+    - name: Распаковать готовые awg и awg-quick
+      ansible.builtin.unarchive:
+        src: "/var/cache/awg-{{ awg_tools_version }}-{{ awg_release.archive }}"
+        dest: "{{ awg_tools_source }}"
+        remote_src: true
+
+- name: Собрать утилиты для архитектуры без готового релиза
+  community.general.make:
+    chdir: "{{ awg_tools_source }}/src"
+  when: awg_release | length == 0
+
+- name: Установить утилиты и службы AWG
+  ansible.builtin.copy:
+    src: "{{ awg_tools_source }}/{{ item.src }}"
+    dest: "{{ item.dest }}"
+    remote_src: true
+    mode: "{{ item.mode }}"
+  vars:
+    awg_binary_dir: "{{ awg_release.archive | splitext | first }}"
+  loop:
+    - src: "{{ awg_binary_dir ~ '/awg' if awg_release else 'src/wg' }}"
+      dest: /usr/bin/awg
+      mode: "0755"
+    - src: "{{ awg_binary_dir ~ '/awg-quick' if awg_release else 'src/wg-quick/linux.bash' }}"
+      dest: /usr/bin/awg-quick
+      mode: "0755"
+    - { src: src/systemd/wg-quick@.service, dest: /etc/systemd/system/awg-quick@.service, mode: "0644" }
+    - { src: src/systemd/wg-quick.target, dest: /etc/systemd/system/awg-quick.target, mode: "0644" }
+  loop_control:
+    label: "{{ item.dest }}"

@@ -1,4 +1,6 @@
 ---
+# Официальные ZIP для Linux с бинарником xray и SHA-256 каждого архива.
+# При обновлении сверяйте обе архитектуры в https://github.com/XTLS/Xray-core/releases
 xray_version: v26.11.9
 xray_release:
   x86_64:
